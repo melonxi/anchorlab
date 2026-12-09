@@ -1,0 +1,42 @@
+import { create } from 'zustand'
+
+export type Tab = 'home' | 'practice' | 'evidence'
+export type HomeSection = 'breath' | 'pmr' | 'grounding'
+export type PracticeSection = 'worry' | 'thought' | 'exposure'
+export type AcuteMode = 'breath' | 'grounding' | null
+
+interface State {
+  tab: Tab
+  homeSection: HomeSection
+  practiceSection: PracticeSection
+  acuteMode: AcuteMode
+  modal: 'settings' | 'quick-worry' | null
+  immersive: boolean
+  go: (tab: Tab, practiceSection?: PracticeSection) => void
+  setHomeSection: (section: HomeSection) => void
+  openAcute: (mode?: 'breath' | 'grounding') => void
+  closeAcute: () => void
+  setModal: (modal: State['modal']) => void
+  setImmersive: (immersive: boolean) => void
+}
+
+export const useAppStore = create<State>(set => ({
+  tab: 'home',
+  homeSection: 'breath',
+  practiceSection: 'worry',
+  acuteMode: null,
+  modal: null,
+  immersive: false,
+  go: (tab, practiceSection) =>
+    set(s => ({
+      tab,
+      practiceSection: practiceSection ?? s.practiceSection,
+      acuteMode: null,
+      immersive: false,
+    })),
+  setHomeSection: homeSection => set({ tab: 'home', homeSection, acuteMode: null, immersive: false }),
+  openAcute: (mode = 'breath') => set({ acuteMode: mode, modal: null }),
+  closeAcute: () => set({ acuteMode: null, immersive: false }),
+  setModal: modal => set({ modal }),
+  setImmersive: immersive => set({ immersive }),
+}))

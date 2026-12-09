@@ -1,0 +1,694 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ArrowUpRight, Feather, PauseCircle, Pencil, Plus, RotateCcw, Trash2, Wind } from 'lucide-react'
+import { breathingCycle } from '../../domain/breathing'
+import { EXPOSURE_TEMPLATES } from '../../domain/catalogs'
+import { formatDate } from '../../domain/evidence'
+import {
+  normalizeAnxiety10,
+  OUTCOME_LABEL,
+  type CopingCard,
+  type ExposureLadder,
+  type ExposureStep,
+  type ExposureTrial,
+  type OutcomeResult,
+  type SafetyBehaviorItem,
+} from '../../domain/types'
+import { db } from '../../storage/db'
+import { useAppStore } from '../../store/useAppStore'
+import {
+  AnxietySlider,
+  Button,
+  Card,
+  Feedback,
+  Field,
+  OutcomePicker,
+  ProbabilitySlider,
+  TapScale,
+  clock,
+  inputClass,
+  useAction,
+  useElapsed,
+} from '../../ui/primitives'
+
+type Target = { ladder?: ExposureLadder; step?: ExposureStep }
+const row = (text: string, targetSuds: number): ExposureStep => ({
+  id: crypto.randomUUID(),
+  text,
+  targetSuds: normalizeAnxiety10(targetSuds),
+  completedCount: 0,
+})
+
+async function editSteps(id: string, update: (steps: ExposureStep[]) => ExposureStep[]) {
+  await db.transaction('rw', db.exposureLadders, async () => {
+    const ladder = await db.exposureLadders.get(id)
+    if (!ladder) throw new Error('阶梯已删除')
+    await db.exposureLadders.update(id, { steps: update(ladder.steps) })
+  })
+}
+
+export function ExposureSection({
+  ladders,
+  behaviors,
+  trials,
+}: {
+  ladders: ExposureLadder[]
+  behaviors: SafetyBehaviorItem[]
+  trials: ExposureTrial[]
+}) {
+  const [target, setTarget] = useState<Target | null>(null)
+  const [title, setTitle] = useState('')
+  const [custom, setCustom] = useState(false)
+  const [deletingTrial, setDeletingTrial] = useState<string | null>(null)
+  const action = useAction()
+  const setImmersive = useAppStore(s => s.setImmersive)
+  const copingCards = useLiveQuery(() => db.copingCards.orderBy('createdAt').toArray(), []) ?? []
+
+  async function create(name: string, steps: ExposureStep[], guided = false) {
+    if (
+      await action.run(() =>
+        db.exposureLadders.add({ id: crypto.randomUUID(), createdAt: Date.now(), title: name, steps, guided }),
+      )
+    ) {
+      setTitle('')
+      setCustom(false)
+    }
+  }
+
+  if (target) {
+    return (
+      <TrialRunner
+        key={target.step?.id ?? 'experiment'}
+        target={target}
+        behaviors={behaviors}
+        copingCards={copingCards}
+        onBack={() => {
+          setImmersive(false)
+          setTarget(null)
+        }}
+      />
+    )
+  }
+
+  return (
+    <>
+      <Card className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <Button className="flex-1" onClick={() => setTarget({})}>
+            新建小步验证
+          </Button>
+          <Button variant="secondary" onClick={() => setCustom(c => !c)}>
+            <Plus size={16} />
+            新建暴露阶梯
+          </Button>
+        </div>
+
+        {custom && (
+          <form
+            className="space-y-3 pt-1"
+            onSubmit={e => {
+              e.preventDefault()
+              if (title.trim()) void create(title.trim(), [])
+            }}
+          >
+            <Field label="阶梯名称" value={title} onChange={setTitle} maxLength={80} />
+            <Button type="submit" disabled={!title.trim() || action.busy}>
+              创建
+            </Button>
+          </form>
+        )}
+
+        <details className="pt-1" open={ladders.length === 0}>
+          <summary className="text-xs font-semibold text-muted">导入起始阶梯模板</summary>
+          <div className="mt-2 space-y-1.5">
+            {EXPOSURE_TEMPLATES.map(t => (
+              <button
+                key={t.id}
+                type="button"
+                disabled={action.busy || ladders.some(l => l.title === t.title)}
+                onClick={() => void create(t.title, t.steps.map(s => row(s.text, s.targetSuds)), t.guided)}
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2 text-left text-sm font-medium hover:bg-sage-light disabled:opacity-50"
+              >
+                {t.title}
+                <ArrowUpRight className="shrink-0 text-sage" size={16} />
+              </button>
+            ))}
+          </div>
+        </details>
+        <Feedback message={action.error} />
+      </Card>
+
+      {[...ladders]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(l => (
+          <LadderCard key={l.id} ladder={l} onTrial={step => setTarget({ ladder: l, step })} />
+        ))}
+
+      {trials.length > 0 && (
+        <Card className="space-y-2.5">
+          <h2 className="text-base font-semibold">最近暴露记录</h2>
+          {[...trials]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 6)
+            .map(t => (
+              <details key={t.id} className="space-y-1.5 rounded-xl border border-line p-3 text-sm">
+                <summary className="break-words font-medium">
+                  {t.task}
+                  <span className="block text-xs text-muted">
+                    {formatDate(t.createdAt)} · 焦虑 {t.startLevel}→{t.endLevel} · {OUTCOME_LABEL[t.outcomeResult]}
+                    {t.retreatCount ? ` · 暂歇 ${t.retreatCount} 次` : ''}
+                  </span>
+                </summary>
+                <p className="text-xs text-muted">原预测：{t.prediction}（{t.predictedProbability}%）</p>
+                <p className="text-xs text-ink">实际观察：{t.actualOutcome}</p>
+                {t.copingNote && <p className="text-xs text-muted">我的应对：{t.copingNote}</p>}
+                {t.takeaway && <p className="text-xs text-sage">收获：{t.takeaway}</p>}
+                <div className="pt-1">
+                  {deletingTrial === t.id ? (
+                    <div className="flex gap-2">
+                      <Button
+                        variant="ghost"
+                        className="min-h-8 px-2 text-xs text-[#8b572a]"
+                        disabled={action.busy}
+                        onClick={() =>
+                          void action.run(() => db.exposureTrials.delete(t.id)).then(ok => {
+                            if (ok) setDeletingTrial(null)
+                          })
+                        }
+                      >
+                        确认删除
+                      </Button>
+                      <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setDeletingTrial(null)}>
+                        保留
+                      </Button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingTrial(t.id)}
+                      className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
+                    >
+                      <Trash2 size={13} />
+                      删除记录
+                    </button>
+                  )}
+                </div>
+              </details>
+            ))}
+        </Card>
+      )}
+    </>
+  )
+}
+
+function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (step: ExposureStep) => void }) {
+  const [adding, setAdding] = useState(false)
+  const [text, setText] = useState('')
+  const [level, setLevel] = useState(4)
+  const [deletingStep, setDeletingStep] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState(false)
+  const [newTitle, setNewTitle] = useState(ladder.title)
+  const [confirmDeleteLadder, setConfirmDeleteLadder] = useState(false)
+  const action = useAction()
+
+  return (
+    <Card className="space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        {renaming ? (
+          <form
+            className="flex flex-1 items-center gap-2"
+            onSubmit={e => {
+              e.preventDefault()
+              if (newTitle.trim()) {
+                void action.run(() => db.exposureLadders.update(ladder.id, { title: newTitle.trim() })).then(ok => {
+                  if (ok) setRenaming(false)
+                })
+              }
+            }}
+          >
+            <input
+              autoFocus
+              className={`${inputClass} py-2`}
+              aria-label="修改阶梯名称"
+              value={newTitle}
+              onChange={e => setNewTitle(e.target.value)}
+              maxLength={80}
+            />
+            <Button type="submit" className="min-h-9 px-3 text-xs" disabled={!newTitle.trim() || action.busy}>
+              保存
+            </Button>
+            <Button variant="ghost" className="min-h-9 px-2 text-xs" onClick={() => setRenaming(false)}>
+              取消
+            </Button>
+          </form>
+        ) : (
+          <>
+            <h3 className="break-words text-base font-semibold">{ladder.title}</h3>
+            <div className="flex shrink-0 items-center gap-1">
+              {!ladder.guided && (
+                <span className="rounded-lg bg-sage-light px-2 py-0.5 text-xs font-semibold text-sage">
+                  {ladder.steps.filter(x => x.completedCount > 0).length}/{ladder.steps.length}
+                </span>
+              )}
+              <button
+                type="button"
+                aria-label="重命名阶梯"
+                onClick={() => {
+                  setNewTitle(ladder.title)
+                  setRenaming(true)
+                  setConfirmDeleteLadder(false)
+                }}
+                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sage-light hover:text-sage"
+              >
+                <Pencil size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label="删除阶梯"
+                onClick={() => setConfirmDeleteLadder(v => !v)}
+                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-earth-light hover:text-[#8b572a]"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {confirmDeleteLadder && (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-earth-light px-3 py-2 text-xs">
+          <span>确认删除「{ladder.title}」？</span>
+          <div className="flex gap-1.5">
+            <Button
+              variant="ghost"
+              className="min-h-8 px-2 text-xs text-[#8b572a]"
+              disabled={action.busy}
+              onClick={() => void action.run(() => db.exposureLadders.delete(ladder.id))}
+            >
+              删除
+            </Button>
+            <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setConfirmDeleteLadder(false)}>
+              保留
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {ladder.guided && (
+        <p className="text-xs leading-5 text-muted">此模板用于与专业人员沟通，请勿自行诱发躯体症状；新发不适请先就医。</p>
+      )}
+
+      {[...ladder.steps]
+        .sort((a, b) => normalizeAnxiety10(a.targetSuds) - normalizeAnxiety10(b.targetSuds))
+        .map((s, i) => {
+          const level10 = normalizeAnxiety10(s.targetSuds)
+          return (
+            <div key={s.id} className="space-y-2 rounded-xl border border-line p-3">
+              <div className="flex items-start gap-2.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sage-light text-xs font-bold text-sage">
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm">{s.text}</p>
+                  {!ladder.guided && (
+                    <p className="mt-0.5 text-xs text-muted">
+                      预期焦虑 {level10} / 10 · 已练 {s.completedCount} 次
+                      {s.completedCount >= 3 && <span className="ml-1.5 text-sage">· 可尝试进阶</span>}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {!ladder.guided && (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => onTrial(s)}>
+                    开始练习
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={() => {
+                      if (deletingStep !== s.id) setDeletingStep(s.id)
+                      else
+                        void action
+                          .run(() => editSteps(ladder.id, steps => steps.filter(x => x.id !== s.id)))
+                          .then(ok => {
+                            if (ok) setDeletingStep(null)
+                          })
+                    }}
+                  >
+                    {deletingStep === s.id ? '确认删除' : '删除'}
+                  </Button>
+                  {deletingStep === s.id && (
+                    <Button variant="ghost" onClick={() => setDeletingStep(null)}>
+                      保留
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+      {!ladder.guided &&
+        (adding ? (
+          <form
+            className="space-y-3"
+            onSubmit={e => {
+              e.preventDefault()
+              if (text.trim())
+                void action.run(() => editSteps(ladder.id, steps => [...steps, row(text.trim(), level)])).then(ok => {
+                  if (ok) {
+                    setAdding(false)
+                    setText('')
+                  }
+                })
+            }}
+          >
+            <Field label="步骤内容" value={text} onChange={setText} maxLength={200} />
+            <AnxietySlider label="预期焦虑刻度（0–10）" value={level} onChange={setLevel} />
+            <div className="flex gap-2">
+              <Button type="submit" disabled={!text.trim() || action.busy}>
+                保存
+              </Button>
+              <Button variant="ghost" onClick={() => setAdding(false)}>
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Button variant="ghost" onClick={() => setAdding(true)}>
+            <Plus size={16} />
+            添加步骤
+          </Button>
+        ))}
+      <Feedback message={action.error} />
+    </Card>
+  )
+}
+
+function MiniBreathBar() {
+  const [origin] = useState(() => Date.now())
+  const elapsed = useElapsed(origin)
+  const b = breathingCycle(elapsed, 'calm-4364')
+  const labels = { inhale: '慢吸', hold: '轻停', exhale: '长呼', rest: '休息', inhale2: '再吸' }
+  return (
+    <div className="flex items-center justify-between rounded-xl bg-mist-light px-3.5 py-2.5 text-xs text-mist">
+      <span className="font-semibold">呼吸引导：{labels[b.phase]}</span>
+      <span className="tabular font-semibold">{Math.max(1, Math.ceil(b.remainingInPhaseSec))}s</span>
+    </div>
+  )
+}
+
+function TrialRunner({
+  target,
+  behaviors,
+  copingCards,
+  onBack,
+}: {
+  target: Target
+  behaviors: SafetyBehaviorItem[]
+  copingCards: CopingCard[]
+  onBack: () => void
+}) {
+  const [stage, setStage] = useState<'pre' | 'during' | 'retreat' | 'post' | 'saved'>('pre')
+  const [task, setTask] = useState(target.step?.text ?? '')
+  const [prediction, setPrediction] = useState('')
+  const [probability, setProbability] = useState(50)
+  const [drop, setDrop] = useState('')
+  const [initial, setInitial] = useState(target.step ? normalizeAnxiety10(target.step.targetSuds) : 4)
+  const [peak, setPeak] = useState(initial)
+  // Honest ending score: starts undefined so we never copy peak silently!
+  const [end, setEnd] = useState<number | undefined>(undefined)
+  const [start, setStart] = useState<number | null>(null)
+  const [duration, setDuration] = useState(0)
+  const [retreatCount, setRetreatCount] = useState(0)
+  const [showCoping, setShowCoping] = useState(false)
+  const [copingIdx, setCopingIdx] = useState(0)
+  const [showBreath, setShowBreath] = useState(false)
+  const [actual, setActual] = useState('')
+  const [copingNote, setCopingNote] = useState('')
+  const [outcome, setOutcome] = useState<OutcomeResult>()
+  const [takeaway, setTakeaway] = useState('')
+  const action = useAction()
+  const elapsed = useElapsed(start)
+  const setImmersive = useAppStore(s => s.setImmersive)
+
+  useEffect(() => {
+    return () => setImmersive(false)
+  }, [setImmersive])
+
+  async function save() {
+    if (start === null || !outcome || end === undefined) return
+    const trial: ExposureTrial = {
+      id: crypto.randomUUID(),
+      createdAt: start,
+      kind: target.step ? 'exposure' : 'behavioral_experiment',
+      ladderId: target.ladder?.id,
+      stepId: target.step?.id,
+      task: task.trim(),
+      prediction: prediction.trim(),
+      predictedProbability: probability,
+      safetyBehavior: drop.trim() || undefined,
+      durationSec: duration,
+      startLevel: initial,
+      peakLevel: Math.max(initial, peak, end),
+      endLevel: end,
+      retreatCount: retreatCount || undefined,
+      actualOutcome: actual.trim(),
+      copingNote: copingNote.trim() || undefined,
+      outcomeResult: outcome,
+      takeaway: takeaway.trim(),
+    }
+    if (
+      await action.run(() =>
+        db.transaction('rw', db.exposureTrials, db.exposureLadders, async () => {
+          await db.exposureTrials.add(trial)
+          if (trial.ladderId && trial.stepId) {
+            const ladder = await db.exposureLadders.get(trial.ladderId)
+            if (ladder) {
+              await db.exposureLadders.update(ladder.id, {
+                steps: ladder.steps.map(s => (s.id === trial.stepId ? { ...s, completedCount: s.completedCount + 1 } : s)),
+              })
+            }
+          }
+        }),
+      )
+    ) {
+      setStage('saved')
+    }
+  }
+
+  // Bourne Ch. 7 next-step progression guidance
+  const nextCount = (target.step?.completedCount ?? 0) + 1
+  const nextStepAdvice =
+    end !== undefined && end <= 3 && nextCount >= 3
+      ? '你已在较低焦虑下反复完成这一步，可以试着迈向下一阶梯了。'
+      : end !== undefined && (end >= 7 || retreatCount >= 2)
+        ? '这一步今天有些吃力。下次可以先退回上一级，或把步骤拆得更小一点。'
+        : '建议同一步再重复练 1–2 次，直到身体觉得平淡无聊，再往上一级。'
+
+  return (
+    <Card className="space-y-4">
+      <h2 className="break-words text-lg font-semibold">{target.step ? target.step.text : '小步验证'}</h2>
+
+      {stage === 'pre' && (
+        <>
+          {!target.step && <Field label="准备尝试的小行动" value={task} onChange={setTask} maxLength={200} />}
+          <Field label="预测会发生什么" placeholder="例如：对方会明显嘲笑我" value={prediction} onChange={setPrediction} maxLength={500} />
+          <ProbabilitySlider label="我估计发生的概率" value={probability} onChange={setProbability} />
+          <Field label="本次放下的安全行为（选填）" value={drop} onChange={setDrop} maxLength={250} />
+          {behaviors.length > 0 && (
+            <select className={inputClass} aria-label="从安全行为清单选择" value="" onChange={e => setDrop(e.target.value)}>
+              <option value="">从安全行为清单选择（选填）</option>
+              {behaviors.map(b => (
+                <option key={b.id} value={b.text}>
+                  {b.text}
+                </option>
+              ))}
+            </select>
+          )}
+          <AnxietySlider label="出发前焦虑刻度（0–10）" value={initial} onChange={setInitial} />
+          <div className="flex gap-2">
+            <Button
+              className="flex-1"
+              disabled={!task.trim() || !prediction.trim()}
+              onClick={() => {
+                setStart(Date.now())
+                setPeak(initial)
+                setEnd(undefined)
+                setRetreatCount(0)
+                setStage('during')
+                setImmersive(true)
+              }}
+            >
+              开始练习
+            </Button>
+            <Button variant="ghost" onClick={onBack}>
+              返回
+            </Button>
+          </div>
+        </>
+      )}
+
+      {stage === 'during' && (
+        <>
+          <div className="rounded-2xl bg-sage-light p-5 text-center">
+            <span className="tabular text-3xl font-semibold text-sage" aria-label="已用时间">
+              {clock(elapsed)}
+            </span>
+            {retreatCount > 0 && <p className="mt-1 text-xs text-sage">已暂歇并重新返回 {retreatCount} 次</p>}
+          </div>
+
+          {/* Bourne Ch. 7 live in-exposure support tools */}
+          <div className="grid grid-cols-3 gap-2">
+            <Button
+              variant={showCoping ? 'primary' : 'secondary'}
+              className="px-2 text-xs"
+              onClick={() => setShowCoping(v => !v)}
+            >
+              <Feather size={14} />
+              应对语
+            </Button>
+            <Button
+              variant={showBreath ? 'primary' : 'secondary'}
+              className="px-2 text-xs"
+              onClick={() => setShowBreath(v => !v)}
+            >
+              <Wind size={14} />
+              呼吸
+            </Button>
+            <Button
+              variant="secondary"
+              className="px-2 text-xs"
+              onClick={() => {
+                setRetreatCount(c => c + 1)
+                setShowCoping(true)
+                setShowBreath(true)
+                setStage('retreat')
+              }}
+            >
+              <PauseCircle size={14} />
+              暂歇撤退
+            </Button>
+          </div>
+
+          {showBreath && <MiniBreathBar />}
+
+          {showCoping && copingCards.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCopingIdx(i => (i + 1) % copingCards.length)}
+              className="w-full rounded-xl bg-canvas p-3 text-left text-sm leading-6 text-ink"
+            >
+              {copingCards[copingIdx % copingCards.length].text}
+              <span className="mt-1 block text-[11px] text-muted">轻点换一句</span>
+            </button>
+          )}
+
+          <TapScale label="记录最高焦虑刻度（选填）" value={peak} onChange={n => setPeak(p => Math.max(p, n))} />
+
+          <Button
+            className="w-full"
+            onClick={() => {
+              setDuration(Math.round(elapsed))
+              setStage('post')
+              setImmersive(false)
+            }}
+          >
+            完成并复盘
+          </Button>
+        </>
+      )}
+
+      {/* Bourne Ch. 7: Step Back & Return (撤退不等于逃避) */}
+      {stage === 'retreat' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-earth-light p-4 text-center">
+            <p className="text-sm font-semibold text-[#7b5230]">暂时撤退一下（第 {retreatCount} 次）</p>
+            <p className="mt-1 text-xs leading-5 text-[#7b5230]/85">
+              焦虑超过警戒线时撤退不是逃避——先借呼吸把身体稳住，准备好再回去。
+            </p>
+          </div>
+
+          <MiniBreathBar />
+
+          {copingCards.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCopingIdx(i => (i + 1) % copingCards.length)}
+              className="w-full rounded-xl bg-canvas p-3 text-left text-sm leading-6 text-ink"
+            >
+              {copingCards[copingIdx % copingCards.length].text}
+              <span className="mt-1 block text-[11px] text-muted">轻点换一句</span>
+            </button>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <Button className="w-full" onClick={() => setStage('during')}>
+              <RotateCcw size={15} />
+              稳住了一些，重新回到场景
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full text-muted"
+              onClick={() => {
+                setDuration(Math.round(elapsed))
+                setStage('post')
+                setImmersive(false)
+              }}
+            >
+              今天先到这里，去复盘
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {stage === 'post' && (
+        <>
+          <TapScale label="结束时的真实焦虑刻度（0–10）" value={end} onChange={setEnd} />
+          <Field
+            label="实际发生了什么"
+            placeholder="无论结果如何，如实记下当时的情况即可"
+            value={actual}
+            onChange={setActual}
+            multiline
+          />
+          <OutcomePicker value={outcome} onChange={setOutcome} />
+          <Field
+            label="你是怎么应对的？（选填）"
+            placeholder="就算觉得没应对好、或者当时撤退了，也值得如实留下来"
+            value={copingNote}
+            onChange={setCopingNote}
+            multiline
+          />
+          <Field label="这次学到了什么（选填）" value={takeaway} onChange={setTakeaway} />
+          <div className="flex gap-2">
+            <Button
+              className="flex-1"
+              disabled={end === undefined || !actual.trim() || !outcome || action.busy}
+              onClick={() => void save()}
+            >
+              保存
+            </Button>
+            <Button variant="ghost" disabled={action.busy} onClick={onBack}>
+              放弃
+            </Button>
+          </div>
+        </>
+      )}
+
+      {stage === 'saved' && (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-sage-light p-4">
+            <p className="text-sm font-semibold text-sage">已记入记录与证据</p>
+            <p className="mt-1 text-xs leading-5 text-ink">{nextStepAdvice}</p>
+          </div>
+          <Button variant="secondary" className="w-full" onClick={onBack}>
+            返回阶梯列表
+          </Button>
+        </div>
+      )}
+      <Feedback message={action.error} />
+    </Card>
+  )
+}

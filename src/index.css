@@ -1,0 +1,17 @@
+@import "tailwindcss";
+@theme {
+  --color-canvas:#f7f5f0; --color-card:#fdfcfa; --color-line:#e6e1d6;
+  --color-sage:#4f7265; --color-sage-light:#e9f0ec;
+  --color-mist:#5a7684; --color-mist-light:#e8eff2;
+  --color-earth:#b87d4b; --color-earth-light:#f6ece2;
+  --color-ink:#28302c; --color-muted:#5f6a64; --color-quiet:#8c9590;
+  --font-sans:"PingFang SC", "Noto Sans SC", Inter, system-ui, sans-serif;
+}
+:root{color:var(--color-ink);background:var(--color-canvas);font-family:var(--font-sans);font-synthesis:none}
+body{margin:0;min-width:280px}
+button:not(:disabled),summary{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-mist);outline-offset:3px}
+.tabular{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+@media print{body{background:white}#root main,#root header,#root nav,dialog:not(:has(.print-report)),.no-print{display:none!important}dialog:has(.print-report){position:static!important;margin:0!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;border:0!important;box-shadow:none!important}dialog::backdrop{background:none!important}.print-report{color:#111!important;overflow:visible!important;white-space:pre-wrap!important}}
+body{background:radial-gradient(ellipse at 50% 8%,#e9f0ec80 0%,transparent 58%),var(--color-canvas);background-attachment:fixed;min-height:100dvh}
