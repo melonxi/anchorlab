@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { Maximize2, Check, ChevronDown, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { guideCue, preferredGuide, type Guide, type Tone } from '../../audio/pmrGuide'
 import { enableAudio, playAirflow } from '../../audio/synth'
 import {
@@ -17,12 +17,15 @@ import type { PmrRegion } from '../../domain/catalogs'
 import { db } from '../../storage/db'
 import { useAppStore } from '../../store/useAppStore'
 import { Button, Feedback, ModalSheet, TapScale, clock, useAction } from '../../ui/primitives'
-import { MuscleActionDemo } from './MuscleActionDemo'
+import { anatomy, AnatomyDetail, MuscleActionDemo } from './MuscleActionDemo'
 import { PmrFigure } from './PmrFigure'
 import './pmr.css'
 
 const guides = { silent: '静音', tones: '提示音', voice: '语音' }
-const backView = (region: PmrRegion) => region.posterior || region.id === 'calves'
+const backView = (region: PmrRegion, active = false) =>
+  active
+    ? ['shoulders', 'shoulder_blades', 'triceps', 'lower_back', 'buttocks'].includes(region.id)
+    : region.posterior || region.id === 'calves'
 const instruction = (r: PmrRegion) => r.cue
 const title = (r: PmrRegion) => (r.id === 'chest' ? '自然呼吸' : '轻轻收紧')
 const seconds = (n: number) => Math.max(1, Math.ceil(n))
@@ -162,26 +165,39 @@ function useGuide(s: PmrSession | null, guide: Guide, failed: () => void) {
 }
 
 function Demo({
+  onOpen,
   region,
   tense,
   progress,
   preview,
 }: {
+  onOpen: () => void
   region: PmrRegion
   tense?: boolean
   progress: number
   preview?: boolean
 }) {
   return (
-    <div className="pmr-art">
-      <div className="pmr-locator">
-        <PmrFigure back={backView(region)} region={region.id} tense={tense} className="h-full" />
-        <span>{backView(region) ? '背面' : '正面'}</span>
-      </div>
-      <div className="pmr-demo">
-        <MuscleActionDemo region={region.id} progress={progress} preview={preview} tense={tense} />
-      </div>
-    </div>
+    <button
+      type="button"
+      className="pmr-art"
+      onClick={onOpen}
+      aria-label={'查看动作分解，' + anatomy[region.id].join('，')}
+    >
+      <span className="pmr-scene">
+        <span className="pmr-locator">
+          <PmrFigure back={backView(region, true)} region={region.id} tense={tense} className="h-full" />
+          <span>{backView(region, true) ? '背面' : '正面'}</span>
+        </span>
+        <span className="pmr-demo">
+          <MuscleActionDemo region={region.id} progress={progress} preview={preview} tense={tense} />
+        </span>
+      </span>
+      <span className="pmr-muscle">
+        {anatomy[region.id][0]}
+        <Maximize2 size={14} />
+      </span>
+    </button>
   )
 }
 
@@ -191,7 +207,7 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
   const [index, setIndex] = useState(0)
   const [session, setSession] = useState<PmrSession | null>(null)
   const [saved, setSaved] = useState(false)
-  const [panel, setPanel] = useState<'region' | 'sound' | 'rating' | null>(null)
+  const [panel, setPanel] = useState<'region' | 'sound' | 'rating' | 'detail' | null>(null)
   const [before, setBefore] = useState<number>()
   const [after, setAfter] = useState<number>()
   const [sound, setSound] = useState(preferredGuide)
@@ -248,7 +264,7 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
     }
   }, [running, dispatch])
 
-  function openPanel(value: 'sound' | 'region') {
+  function openPanel(value: 'sound' | 'region' | 'detail') {
     if (running) dispatch({ type: 'pause' })
     setPanel(value)
   }
@@ -288,10 +304,20 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
   const soundControl = <Sound guide={guide} failed={failed} change={changeGuide} failedPreview={fallback} />
   const modal = panel && (
     <ModalSheet
-      title={panel === 'region' ? '选择部位' : panel === 'rating' ? '记录紧绷度' : '声音引导'}
+      title={
+        panel === 'detail'
+          ? r.region + ' · 动作分解'
+          : panel === 'region'
+            ? '选择部位'
+            : panel === 'rating'
+              ? '记录紧绷度'
+              : '声音引导'
+      }
       onClose={() => setPanel(null)}
     >
-      {panel === 'region' ? (
+      {panel === 'detail' ? (
+        <AnatomyDetail region={r} paused={!!session} />
+      ) : panel === 'region' ? (
         <Regions
           items={items}
           current={current}
@@ -338,7 +364,7 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
                 <ChevronDown size={18} />
               </button>
               {active ? (
-                <Demo region={r} progress={0} preview />
+                <Demo key={r.id} onOpen={() => openPanel('detail')} region={r} progress={0} preview={!panel} />
               ) : (
                 <PmrFigure className="mx-auto h-36" region={r.id} back={backView(r)} />
               )}
@@ -547,9 +573,11 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
             ? '单练'
             : current + 1 + ' / ' + items.length + ' 组'
   let motion = 0
-  if (tense) {
-    motion = r.id === 'chest' ? 0.5 - 0.5 * Math.cos(progress * Math.PI * 4) : Math.min(1, progress / 0.18)
-  } else if (!resting && r.id !== 'chest') {
+  if (!resting && s.stage === 'active' && r.id === 'chest') {
+    motion = 0.5 - 0.5 * Math.cos((s.elapsed * Math.PI) / 3)
+  } else if (tense) {
+    motion = Math.min(1, progress / 0.18)
+  } else if (!resting && s.stage === 'active') {
     motion = Math.max(0, 1 - progress / 0.04)
   }
   return (
@@ -592,7 +620,14 @@ export function PmrBodyView({ settings }: { settings: AppSettings }) {
                 />
               </div>
             ) : (
-              <Demo region={r} progress={motion} preview={prepare && !resting} tense={tense} />
+              <Demo
+                key={r.id}
+                onOpen={() => openPanel('detail')}
+                region={r}
+                progress={motion}
+                preview={prepare && !resting}
+                tense={tense}
+              />
             )}
             <div className="pmr-phase" data-tense={tense}>
               {heading}

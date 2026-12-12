@@ -1,3 +1,5 @@
+import { breathingCycle, type BreathPattern } from '../../domain/breathing'
+import { airVolume } from './BreathAir'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { DEFAULT_SETTINGS } from '../../storage/db'
@@ -63,4 +65,21 @@ it('syncs airflow with the remaining breath and stops on pause, mute and exit', 
   fireEvent.click(screen.getByLabelText('开启呼吸声'))
   unmount()
   expect(stop).toHaveBeenCalledTimes(4)
+})
+
+it('fills the orb continuously through both inhales, holds, and empties on release', () => {
+  const at = (seconds: number, pattern: BreathPattern) => {
+    const phase = breathingCycle(seconds, pattern)
+    return airVolume(phase.phase, phase.phaseProgress, pattern === 'sigh')
+  }
+  expect(at(0, 'exhale-46')).toBe(0)
+  expect(at(2, 'exhale-46')).toBeCloseTo(0.5)
+  expect(at(4, 'exhale-46')).toBe(1)
+  expect(at(7, 'exhale-46')).toBeCloseTo(0.5)
+  expect(at(6, 'calm-4364')).toBe(1)
+  expect(at(14, 'calm-4364')).toBe(0)
+  expect(at(2.5, 'sigh')).toBe(0.75)
+  expect(at(3, 'sigh')).toBeCloseTo(0.875)
+  expect(at(3.5, 'sigh')).toBe(1)
+  expect(at(10, 'sigh')).toBe(0)
 })

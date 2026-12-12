@@ -59,7 +59,15 @@ export function PmrFigure({
             <path
               key={String(mirror)}
               transform={mirror ? 'translate(510 0) scale(-1 1)' : undefined}
-              d={contours[region]}
+              d={
+                region === 'calves' && !back
+                  ? 'M138 1064Q142 1051 164 1068L163 1324Q113 1156 138 1064'
+                  : region === 'neck' && !back
+                    ? 'M239 185L256 190V255L240 244Z'
+                    : region === 'jaw'
+                      ? 'M219 165Q233 178 256 182V201Q225 194 219 165'
+                      : contours[region]
+              }
               fill={tense ? '#db782a' : '#148575'}
               fillOpacity=".8"
               stroke={tense ? '#b85b1d' : '#136b58'}

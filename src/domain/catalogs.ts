@@ -143,7 +143,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'biceps',
     region: '肱二头肌',
-    cue: '前臂向肩部弯曲，像展示肌肉般收紧上臂前侧',
+    cue: '上臂保持稳定，掌心朝上，轻轻屈肘靠近肩膀',
     releaseCue: '慢慢放下双臂，对比收紧与松弛的落差',
     passiveCue: '感受上臂前侧一点点变沉、松弛',
     tenseSec: 12,
@@ -152,7 +152,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'triceps',
     region: '肱三头肌',
-    cue: '双臂向前伸，肘部微弯，收紧上臂后侧',
+    cue: '上臂朝前，缓缓伸肘，保留一点弯曲',
     releaseCue: '松开肘部，让整条手臂沉回支撑面',
     passiveCue: '让上臂后侧与肘关节放松',
     tenseSec: 12,
@@ -180,7 +180,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'jaw',
     region: '下颌',
-    cue: '微微张口，留意下颌两侧的感觉',
+    cue: '微微张口，留意下巴下方的感觉，不咬牙',
     releaseCue: '松开并微张双唇，让下巴自然松垂',
     passiveCue: '双唇微松，让下颌顺着重力自然垂下',
     tenseSec: 12,
@@ -188,8 +188,8 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   },
   {
     id: 'neck',
-    region: '后颈',
-    cue: '头部保持正直，轻轻收起下巴',
+    region: '颈部',
+    cue: '头部保持正直，像微微点头一样轻收下巴',
     releaseCue: '回正松开，感受头部重量沉入支撑面',
     passiveCue: '让后颈与头部的重量完全交给靠背或枕头',
     tenseSec: 12,
@@ -231,7 +231,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'stomach',
     region: '腹部',
-    cue: '向内收紧腹部肌肉，保持稳定',
+    cue: '轻轻向内收腹，保持自然呼吸',
     releaseCue: '松开，想象放松的浪潮漫过腹部',
     passiveCue: '让腹部回软，随呼吸安稳起伏',
     tenseSec: 12,
@@ -240,7 +240,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'lower_back',
     region: '下背部',
-    cue: '轻柔向上微弓下背',
+    cue: '腰背轻轻向后伸展，幅度要小',
     releaseCue: '放下腰背，感受腰部贴合支撑面变软',
     passiveCue: '想象下背部与腰际的紧张慢慢融化',
     tenseSec: 12,
@@ -261,7 +261,7 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'thighs',
     region: '大腿',
-    cue: '从髋部到大腿一直收紧至膝盖',
+    cue: '轻轻伸膝，感受大腿前侧收紧，不锁死膝盖',
     releaseCue: '松开双腿，感受大腿的变化',
     passiveCue: '感受大腿肌肉慢慢变暖、变沉',
     tenseSec: 12,
@@ -270,8 +270,8 @@ export const PMR_SEQUENCE: readonly PmrRegion[] = [
   {
     id: 'calves',
     region: '小腿',
-    cue: '脚尖向自己方向回勾，收紧小腿',
-    releaseCue: '松开脚踝，留意小腿肚松下来的轻松感',
+    cue: '脚尖轻轻向小腿方向回勾，感受小腿前侧发力',
+    releaseCue: '松开脚踝，感受小腿前侧放松',
     passiveCue: '想象小腿肚的酸紧一点点松解流走',
     tenseSec: 12,
     releaseSec: 18,

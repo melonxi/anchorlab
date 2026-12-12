@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { airVolume, BreathAir } from './BreathAir'
 import { Volume2, VolumeX } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
@@ -43,8 +44,6 @@ const PHASE_COPY: Record<AcutePattern, Partial<Record<BreathPhase, { main: strin
     exhale: { main: '长呼', cue: '顺气松肩' },
   },
 }
-
-const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)))
 
 export function WaveRider({
   minutes,
@@ -124,21 +123,10 @@ export function WaveRider({
   const duration = Math.max(1, Math.round(elapsed))
   const showRingAndTimer = pattern !== 'sigh'
 
-  const eased = easeInOutSine(phase.phaseProgress)
-  const scale =
-    pattern === 'sigh'
-      ? phase.phase === 'inhale'
-        ? 1 + eased * 0.15
-        : phase.phase === 'inhale2'
-          ? 1.15 + eased * 0.11
-          : 1.26 - eased * 0.26
-      : phase.phase === 'inhale'
-        ? 1 + eased * 0.24
-        : phase.phase === 'hold'
-          ? 1.24
-          : phase.phase === 'exhale'
-            ? 1.24 - eased * 0.24
-            : 1
+  const volume = airVolume(phase.phase, phase.phaseProgress, pattern === 'sigh')
+  const scale = 1 + volume * (pattern === 'sigh' ? 0.26 : 0.24)
+  const flow =
+    phase.phase === 'hold' || phase.phase === 'rest' ? 0 : Math.min(1, 4 * Math.sin(Math.PI * phase.phaseProgress))
 
   const copy = PHASE_COPY[pattern][phase.phase] ?? { main: '呼吸', cue: '' }
   const phaseSec = Math.max(1, Math.ceil(phase.remainingInPhaseSec))
@@ -189,6 +177,7 @@ export function WaveRider({
               className="relative z-10 flex size-44 flex-col items-center justify-center rounded-full text-white ring-1 ring-white/30 will-change-transform"
               style={{ background: cfg.orbBg, boxShadow: cfg.orbShadow, transform: `scale(${scale})` }}
             >
+              <BreathAir color={cfg.accentText} volume={volume} flow={flow} />
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-[3%] rounded-full border-t border-white/55"
@@ -200,7 +189,14 @@ export function WaveRider({
                   viewBox="0 0 176 176"
                   className="pointer-events-none absolute inset-0 size-full -rotate-90"
                 >
-                  <circle cx="88" cy="88" r={ringRadius} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
+                  <circle
+                    cx="88"
+                    cy="88"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.16)"
+                    strokeWidth="2.2"
+                  />
                   <circle
                     cx="88"
                     cy="88"
@@ -218,7 +214,10 @@ export function WaveRider({
                 {paused ? '已暂停' : copy.main}
               </span>
               {showRingAndTimer && (
-                <span aria-live="off" className="tabular relative z-10 mt-1 text-lg font-light tracking-wide text-white/95">
+                <span
+                  aria-live="off"
+                  className="tabular relative z-10 mt-1 text-lg font-light tracking-wide text-white/95"
+                >
                   {phaseSec}s
                 </span>
               )}
@@ -301,7 +300,9 @@ export function WaveRider({
                 onSwitchGrounding()
               }}
               className={`col-span-2 min-h-10 w-full rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                cfg.dark ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-muted hover:bg-black/5 hover:text-ink'
+                cfg.dark
+                  ? 'text-white/70 hover:bg-white/10 hover:text-white'
+                  : 'text-muted hover:bg-black/5 hover:text-ink'
               }`}
             >
               切换到感官着陆
@@ -398,7 +399,9 @@ export function WaveRider({
             disabled={action.busy}
             onClick={onDone}
             className={`min-h-11 w-full rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${
-              cfg.dark ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-muted hover:bg-black/5 hover:text-ink'
+              cfg.dark
+                ? 'text-white/70 hover:bg-white/10 hover:text-white'
+                : 'text-muted hover:bg-black/5 hover:text-ink'
             }`}
           >
             不保存
