@@ -36,15 +36,21 @@ export const COGNITIVE_DISTORTIONS = [
 ].map(([id, name, en, summary, example]) => ({ id, name, en, summary, example }))
 
 /** Grounded coping statements adapted from Bourne Ch. 6 (without diagnosing bodily causes) */
-export const DEFAULT_COPING_CARDS = [
-  '如果这是我熟悉的焦虑反应，我可以先陪自己观察它慢慢过去，不必立刻对抗。',
-  '我可以感到焦虑，同时照样应付眼前的事。',
-  '不要和焦虑对抗——像观察海浪一样，允许它升起、回落。',
-  '感到紧张不代表立刻有危险；我可以先停下来呼吸，再做决定。',
-  '我以前度过过类似的紧张时刻，这一次也可以一步一步慢慢来。',
-  '先做一个长长的呼气，把注意力放回脚底与周围。',
-  '如果现在太吃力，我可以暂时退一步，稳住后再回来。',
-].map((text, i) => ({ id: `default-${i + 1}`, text, createdAt: i }))
+export const SUPPORT_CARD_LINES = [
+  ['如果这是我熟悉的', '焦虑反应，', '我可以先陪自己', '观察它慢慢过去，', '不必立刻对抗。'],
+  ['我可以感到焦虑，', '同时照样应付眼前的事。'],
+  ['不要和焦虑对抗——', '像观察海浪一样，', '允许它升起、回落。'],
+  ['感到紧张', '不代表立刻有危险；', '我可以先停下来呼吸，', '再做决定。'],
+  ['我以前度过过', '类似的紧张时刻，', '这一次也可以', '一步一步慢慢来。'],
+  ['先做一个长长的呼气，', '把注意力放回', '脚底与周围。'],
+  ['如果现在太吃力，', '我可以暂时退一步，', '稳住后再回来。'],
+]
+
+export const DEFAULT_COPING_CARDS = SUPPORT_CARD_LINES.map((lines, i) => ({
+  id: `default-${i + 1}`,
+  text: lines.join(''),
+  createdAt: i,
+}))
 
 /** Starter exposure ladders using unified 0–10 Bourne Anxiety Scale */
 export const EXPOSURE_TEMPLATES = [

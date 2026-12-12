@@ -1,6 +1,7 @@
 import { enableAudio } from '../../audio/synth'
+import { SupportReader } from '../anchor/CopingCards'
 import { useState } from 'react'
-import { PenLine, Timer, Play } from 'lucide-react'
+import { Layers, PenLine, Timer, Play } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { getAmbience } from '../../domain/ambience'
 import type { AmbienceTheme } from '../../domain/types'
@@ -28,6 +29,7 @@ export function HomeView({
   minutes: number
   setMinutes: (minutes: number) => void
 }) {
+  const [reading, setReading] = useState(false)
   const { openAcute, setModal } = useAppStore()
   const cfg = getAmbience(ambience)
 
@@ -53,14 +55,24 @@ export function HomeView({
           value={String(minutes)}
           options={DURATION_OPTIONS}
           icon={<Timer size={16} />}
-          renderValue={(sel) => sel?.label ?? (minutes ? `${minutes} 分钟` : '不限时')}
-          onValueChange={(v) => setMinutes(Number(v))}
+          renderValue={sel => sel?.label ?? (minutes ? `${minutes} 分钟` : '不限时')}
+          onValueChange={v => setMinutes(Number(v))}
         />
       </div>
 
-      <div className="relative">
+      <div className="relative flex flex-wrap justify-center gap-2">
         <GlassButton
-          size="lg"
+          size="md"
+          tint={cfg.dark ? 0.22 : 0.36}
+          iconPosition="start"
+          icon={<Layers size={16} />}
+          onClick={() => setReading(true)}
+        >
+          支持卡
+        </GlassButton>
+        {reading && <SupportReader close={() => setReading(false)} />}
+        <GlassButton
+          size="md"
           tint={cfg.dark ? 0.22 : 0.36}
           icon={<PenLine />}
           iconPosition="start"
@@ -104,7 +116,7 @@ export function QuickWorryModal({
 
   return (
     <ModalSheet title="先记下担忧" onClose={onClose}>
-      <form className="space-y-4" onSubmit={(e) => void submit(e)}>
+      <form className="space-y-4" onSubmit={e => void submit(e)}>
         <input
           autoFocus
           className={inputClass}
@@ -112,11 +124,11 @@ export function QuickWorryModal({
           placeholder="你在担心什么？先放这里，晚点再想"
           maxLength={600}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={e => setText(e.target.value)}
         />
         <GlassButton
           type="submit"
-          size="lg"
+          size="md"
           material="tinted"
           className="w-full bg-sage text-white"
           disabled={!text.trim() || action.busy}

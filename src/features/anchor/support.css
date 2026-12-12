@@ -1,0 +1,188 @@
+.support-deck {
+  max-width: 424px;
+  margin-inline: auto;
+  padding: 0 6px;
+}
+
+.note-stack {
+  margin-bottom: 22px;
+  container-type: inline-size;
+}
+.support-note {
+  --paper: #fffdf7;
+  --ink: #31433f;
+  --tint: #f3efe3;
+  --accent: #56867a;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(308px, 51svh, 460px);
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(165deg, var(--paper) 18%, var(--tint));
+  color: var(--ink);
+  box-shadow:
+    0 14px 36px -18px #203e373b,
+    inset 0 0 0 1px #ffffffa6;
+}
+.support-note[data-motif='return'],
+.support-note[data-motif='together'] {
+  --paper: #fafcf6;
+  --tint: #d9ede3;
+  --ink: #1d463d;
+  --accent: #357962;
+}
+.support-note[data-motif='steps'],
+.support-note[data-motif='pause'] {
+  --paper: #fffdf7;
+  --tint: #f8e9d2;
+  --ink: #583d29;
+  --accent: #aa6b35;
+}
+.support-note[data-motif='wave'],
+.support-note[data-motif='breath'],
+.support-note[data-motif='pass'] {
+  --paper: #fbfcfb;
+  --tint: #dbeaf1;
+  --ink: #213e50;
+  --accent: #447590;
+}
+.support-note blockquote {
+  margin: auto 0;
+  padding: 40px 10%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-size: clamp(18px, 6.55cqw, 26px);
+  line-height: 1.9;
+  letter-spacing: 0.025em;
+  text-wrap: balance;
+  font-weight: 550;
+  font-family: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+}
+.support-note[data-motif] blockquote {
+  padding-block: clamp(40px, 7svh, 66px) 12px;
+}
+.support-note .note-long {
+  font-size: 18px;
+  text-wrap: pretty;
+}
+.note-art {
+  display: block;
+  width: 100%;
+  color: var(--accent);
+  flex: none;
+}
+.note-pager,
+.note-tools {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+}
+.note-pager button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  color: #285950;
+  background: #ffffffa6;
+  border-radius: 50%;
+  border: 1px solid #ffffffbd;
+  box-shadow: 0 2px 8px #153c3410;
+}
+.note-pager button:hover {
+  background: white;
+}
+.note-pager span {
+  color: #526c65;
+  letter-spacing: 0.08em;
+  font-size: 14px;
+  min-width: 75px;
+  text-align: center;
+  word-spacing: 4px;
+}
+.note-pager b {
+  color: #214e46;
+  font-weight: 600;
+}
+.note-tools {
+  margin-top: 20px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pocket-note {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.pocket-note .support-note {
+  min-height: 0;
+  border-radius: 18px;
+  box-shadow: none;
+}
+.pocket-note .support-note blockquote {
+  font-size: 17px;
+  line-height: 1.75;
+  padding: 22px 8%;
+}
+.pocket-note .support-note[data-motif] blockquote {
+  padding-bottom: 0;
+}
+button.pocket-note .support-note:not([data-motif]) blockquote {
+  padding-bottom: 48px;
+}
+.pocket-note .note-art {
+  width: min(52%, 180px);
+  align-self: flex-start;
+}
+.pocket-note > span {
+  position: absolute;
+  bottom: 16px;
+  right: 7%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #284c46;
+  font-size: 13px;
+}
+@media (max-height: 730px) {
+  .note-stack {
+    margin-bottom: 14px;
+  }
+  .note-stack .support-note blockquote {
+    padding-block: 32px 12px;
+    font-size: 18px;
+  }
+  .note-tools {
+    margin-top: 10px;
+  }
+}
+.support-reader {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(448px, calc(100% - 20px));
+  height: fit-content;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: transparent;
+  padding: 6px 6px 18px;
+  border: 0;
+  color: white;
+}
+.support-reader .note-pager span,
+.support-reader .note-pager b {
+  color: white;
+}
+.support-reader .note-pager button {
+  background: #fffffff0;
+}
+.support-reader .note-pager {
+  border-radius: 32px;
+  background: #0003;
+  width: fit-content;
+  margin: auto;
+}

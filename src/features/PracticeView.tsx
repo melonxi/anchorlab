@@ -3,7 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Cloud, PenLine, Footprints } from 'lucide-react'
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import type { AppSettings, EvidenceData } from '../domain/types'
-import type { computeEvidenceSummary } from '../domain/evidence'
 import { db } from '../storage/db'
 import { useAppStore } from '../store/useAppStore'
 import { WorryBox } from './worry-lab/WorryBox'
@@ -20,17 +19,15 @@ const sections = [
 
 export function PracticeView({
   data,
-  summary,
   settings,
 }: {
   data: EvidenceData
-  summary: ReturnType<typeof computeEvidenceSummary>
   settings: AppSettings
 }) {
   const { practiceSection, go, immersive } = useAppStore()
   const [thoughtTab, setThoughtTab] = useState<'record' | 'coping'>('record')
   const [exposureTab, setExposureTab] = useState<'ladders' | 'safety'>('ladders')
-  const cards = useLiveQuery(() => db.copingCards.orderBy('createdAt').toArray(), []) ?? []
+  const cards = useLiveQuery(() => db.copingCards.orderBy('createdAt').reverse().toArray(), []) ?? []
 
   return (
     <>
@@ -70,7 +67,7 @@ export function PracticeView({
           {thoughtTab === 'record' ? (
             <ThoughtRecordFlow records={data.thoughtRecords} />
           ) : (
-            <CopingCards cards={cards} summary={summary} />
+            <CopingCards cards={cards} />
           )}
         </>
       )}

@@ -240,7 +240,7 @@ export default function App() {
             <PmrBodyView settings={settings} />
           )}
 
-          {tab === 'practice' && <PracticeView data={data} summary={summary} settings={settings} />}
+          {tab === 'practice' && <PracticeView data={data} settings={settings} />}
 
           {tab === 'evidence' && <EvidenceView data={data} summary={summary} settings={settings} />}
         </Suspense>
