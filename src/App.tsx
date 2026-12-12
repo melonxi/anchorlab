@@ -9,43 +9,51 @@ import {
   ScanFace,
   Hand,
   Mountain,
-  ChevronDown,
   Anchor,
 } from 'lucide-react'
+import { getGlassEngine } from '@/components/liquid-glass/engine'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
+import { GlassToaster, toast as glassToast } from '@/components/liquid-glass/glass-toast'
 import { AMBIENCE_THEMES, getAmbience } from './domain/ambience'
 import { db, DEFAULT_SETTINGS, ensureInitialSeed, getEvidence } from './storage/db'
 import { computeEvidenceSummary, EMPTY_EVIDENCE, todayKey } from './domain/evidence'
-import { useAppStore, type Tab } from './store/useAppStore'
+import { useAppStore, type HomeSection, type Tab } from './store/useAppStore'
 import { AmbienceBackground } from './ui/AmbienceBackground'
+import { GlassPillSelect } from './ui/GlassPillSelect'
 import { SettingsModal } from './ui/SettingsModal'
 import { Feedback } from './ui/primitives'
 import { HomeView, QuickWorryModal } from './features/home/HomeView'
 import { AnchorView } from './features/anchor/AnchorView'
-import { GroundingGuide } from './features/anchor/GroundingGuide'
 import { EvidenceView } from './features/evidence/EvidenceView'
 
 const PmrBodyView = lazy(() => import('./features/exposure/PmrBodyView').then((m) => ({ default: m.PmrBodyView })))
 const PracticeView = lazy(() => import('./features/PracticeView').then((m) => ({ default: m.PracticeView })))
 
-const TABS = [
-  ['home', '此刻', Waves],
-  ['practice', '练习', Compass],
-  ['evidence', '记录', ChartNoAxesColumnIncreasing],
+const TAB_OPTIONS = [
+  { value: 'home' as Tab, label: '此刻', icon: <Waves strokeWidth={1.8} /> },
+  { value: 'practice' as Tab, label: '练习', icon: <Compass strokeWidth={1.8} /> },
+  { value: 'evidence' as Tab, label: '记录', icon: <ChartNoAxesColumnIncreasing strokeWidth={1.8} /> },
 ] as const
 
-const HOME_MODES = [
-  ['breath', '呼吸', Wind],
-  ['pmr', '肌肉放松', Hand],
-  ['grounding', '感官着陆', ScanFace],
+const HOME_MODE_OPTIONS = [
+  { value: 'breath' as HomeSection, label: '呼吸', icon: <Wind strokeWidth={1.8} /> },
+  { value: 'pmr' as HomeSection, label: '肌肉放松', icon: <Hand strokeWidth={1.8} /> },
+  { value: 'grounding' as HomeSection, label: '感官着陆', icon: <ScanFace strokeWidth={1.8} /> },
 ] as const
+
+const SCENE_OPTIONS = AMBIENCE_THEMES.map((t) => ({
+  value: t.id,
+  label: t.name,
+  detail: t.mood,
+}))
 
 export default function App() {
-  const { tab, homeSection, practiceSection, acuteMode, go, setHomeSection, openAcute, modal, setModal, immersive } =
+  const { tab, homeSection, practiceSection, acuteMode, go, setHomeSection, modal, setModal, immersive } =
     useAppStore()
   const [storageError, setStorageError] = useState(false)
   const [revision, setRevision] = useState(0)
   const [minutes, setMinutes] = useState(3)
-  const [toast, setToast] = useState('')
 
   useEffect(() => {
     void ensureInitialSeed().catch(() => setStorageError(true))
@@ -55,15 +63,30 @@ export default function App() {
     window.scrollTo(0, 0)
   }, [tab, homeSection, practiceSection, acuteMode, immersive])
 
-  useEffect(() => {
-    if (!toast) return
-    const id = window.setTimeout(() => setToast(''), 2800)
-    return () => clearTimeout(id)
-  }, [toast])
-
   const data = useLiveQuery(() => getEvidence().catch(() => EMPTY_EVIDENCE), [], EMPTY_EVIDENCE)
   const storedSettings = useLiveQuery(() => db.settings.get('app').catch(() => undefined), [], DEFAULT_SETTINGS)
   const settings = { ...DEFAULT_SETTINGS, ...storedSettings }
+
+  const ambience = settings.ambience ?? 'mist'
+  const showAmbience = tab === 'home' || acuteMode !== null
+  const cfg = getAmbience(ambience)
+  const darkAtmosphere = showAmbience && cfg.dark
+  const summary = computeEvidenceSummary(data)
+
+  // Keep root background, theme attributes, and Liquid Glass WebGL luminance in sync with dark mindscapes
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('dark-scene', darkAtmosphere)
+    root.classList.toggle('dark', darkAtmosphere)
+    root.dataset.theme = darkAtmosphere ? 'dark' : 'light'
+    // Wake the Liquid Glass engine after styles settle so surface luminance & tone repaint immediately
+    const id = requestAnimationFrame(() => {
+      getGlassEngine()?.wake()
+    })
+    return () => {
+      cancelAnimationFrame(id)
+    }
+  }, [darkAtmosphere, ambience])
 
   // Gentle browser notification when worryTime arrives (only if opted in and parked worries exist)
   useEffect(() => {
@@ -89,23 +112,28 @@ export default function App() {
         else new Notification(title, options)
         localStorage.setItem(key, date)
       } catch {
-        // Browsers may restrict notifications even with permission granted.
-        setToast('通知未送达，请检查浏览器权限')
+        glassToast.info('通知未送达', { description: '请检查浏览器通知权限' })
       }
     }
     void check()
     const id = window.setInterval(check, 60_000)
     return () => clearInterval(id)
   }, [settings.worryNotifyEnabled, settings.worryTime, data.worries])
-  const ambience = settings.ambience ?? 'mist'
-  const showAmbience = tab === 'home' || acuteMode !== null
-  const cfg = getAmbience(ambience)
-  const darkAtmosphere = showAmbience && cfg.dark
-  const summary = computeEvidenceSummary(data)
 
   function navigate(target: Tab) {
     if (target !== tab) go(target)
   }
+
+  const toaster = (
+    <GlassToaster
+      side="top"
+      align="center"
+      offset={16}
+      gather={false}
+      labels={{ less: '收起', clear: '清除' }}
+      aria-label="通知"
+    />
+  )
 
   if (acuteMode) {
     return (
@@ -114,94 +142,102 @@ export default function App() {
         <div className="relative z-10">
           <AnchorView minutes={minutes} settings={settings} />
         </div>
+        {toaster}
       </div>
     )
   }
 
   const home = tab === 'home'
+  const navTrackClass = darkAtmosphere
+    ? 'border border-white/15 bg-white/10 shadow-[0_10px_32px_rgba(0,0,0,0.35)] backdrop-blur-xl'
+    : 'border border-white/75 bg-white/55 shadow-[0_8px_28px_rgba(24,52,46,0.09)] backdrop-blur-xl'
+
   return (
     <div className={`shell ${darkAtmosphere ? 'dark-scene' : ''} ${home ? 'home' : 'journal'}`}>
       {home && <AmbienceBackground theme={ambience} />}
+
       {!immersive && (
         <header className="mast">
-          <button className="brand" onClick={() => setHomeSection('breath')} aria-label="澄锚首页">
-            <span>
-              <Anchor size={22} strokeWidth={1.7} />
+          <button type="button" className="brand" onClick={() => setHomeSection('breath')} aria-label="澄锚首页">
+            <span className="brand-mark">
+              <Anchor size={20} strokeWidth={1.8} />
             </span>
             澄锚
           </button>
-          <nav aria-label="主导航" className="primary">
-            {TABS.map(([key, label, Icon]) => (
-              <button key={key} onClick={() => navigate(key)} aria-current={key === tab ? 'page' : undefined}>
-                <Icon size={19} strokeWidth={1.8} />
-                {label}
-              </button>
-            ))}
-          </nav>
+
+          <div className="desktop-nav">
+            <GlassTabs
+              aria-label="主导航"
+              size="md"
+              value={tab}
+              onValueChange={navigate}
+              options={TAB_OPTIONS}
+              className={navTrackClass}
+              highlightClassName="bg-white/95 shadow-sm dark:bg-white/22"
+            />
+          </div>
+
           <div className="tools">
             {home && (
-              <label className="scene-picker">
-                <Mountain size={17} />
-                {cfg.name}
-                <ChevronDown size={14} />
-                <select
-                  aria-label="背景"
-                  value={cfg.id}
-                  onChange={(e) => {
-                    const selected = AMBIENCE_THEMES.find((t) => t.id === e.target.value)
-                    if (selected)
-                      void db.settings.update('app', { ambience: selected.id }).catch(() => setStorageError(true))
-                  }}
-                >
-                  {AMBIENCE_THEMES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <GlassPillSelect
+                ariaLabel="切换背景"
+                size="md"
+                align="end"
+                value={cfg.id}
+                options={SCENE_OPTIONS}
+                icon={<Mountain size={16} />}
+                renderValue={(sel) => sel?.label ?? cfg.name}
+                onValueChange={(nextId) => {
+                  const selected = AMBIENCE_THEMES.find((t) => t.id === nextId)
+                  if (selected) {
+                    void db.settings.update('app', { ambience: selected.id }).catch(() => setStorageError(true))
+                  }
+                }}
+              />
             )}
-            <button onClick={() => setModal('settings')} aria-label="设置">
-              <Settings2 size={21} />
-            </button>
+            <GlassButton
+              size="md"
+              tint={darkAtmosphere ? 0.2 : 0.35}
+              aria-label="设置"
+              className="w-10 !px-0"
+              onClick={() => setModal('settings')}
+            >
+              <Settings2 />
+            </GlassButton>
           </div>
         </header>
       )}
+
       <main key={revision} className={`relative z-10 mx-auto px-4 ${home ? 'max-w-lg' : 'max-w-2xl space-y-5'}`}>
         {home && !immersive && (
-          <nav className="modes" aria-label="放松方式">
-            {HOME_MODES.map(([key, label, Icon]) => (
-              <button key={key} aria-pressed={homeSection === key} onClick={() => setHomeSection(key)}>
-                <Icon size={18} strokeWidth={1.8} />
-                {label}
-              </button>
-            ))}
-          </nav>
+          <div className="modes-wrap">
+            <GlassTabs
+              aria-label="放松方式"
+              size="lg"
+              value={homeSection}
+              onValueChange={setHomeSection}
+              options={HOME_MODE_OPTIONS}
+              className={`max-w-full ${navTrackClass}`}
+              highlightClassName="bg-white/95 shadow-sm dark:bg-white/22"
+            />
+          </div>
         )}
+
         {storageError && <Feedback message="无法开启本地存储，记录可能无法保存。" />}
 
         {tab === 'home' && homeSection === 'breath' && (
-          <HomeView minutes={minutes} setMinutes={setMinutes} toast={toast} ambience={ambience} />
+          <HomeView minutes={minutes} setMinutes={setMinutes} ambience={ambience} />
         )}
 
         <Suspense
           fallback={
-            <div role="status" className="p-6 text-center">
+            <div role="status" className="p-6 text-center text-sm opacity-75">
               载入练习…
             </div>
           }
         >
           {tab === 'home' && homeSection === 'pmr' && (
-            <PmrBodyView settings={settings} darkAtmosphere={darkAtmosphere} />
-          )}
-
-          {tab === 'home' && homeSection === 'grounding' && (
-            <GroundingGuide
-              dark={darkAtmosphere}
-              embedded
-              onSwitchBreath={() => openAcute('breath')}
-              onDone={() => setHomeSection('breath')}
-            />
+            <PmrBodyView settings={settings} />
           )}
 
           {tab === 'practice' && <PracticeView data={data} summary={summary} settings={settings} />}
@@ -210,25 +246,47 @@ export default function App() {
         </Suspense>
       </main>
 
+      {!immersive && (
+        <div className="mobile-dock">
+          <GlassTabs
+            aria-label="主导航"
+            size="lg"
+            value={tab}
+            onValueChange={navigate}
+            options={TAB_OPTIONS}
+            className={
+              darkAtmosphere
+                ? 'border border-white/18 bg-[#121820]/75 shadow-[0_14px_38px_rgba(0,0,0,0.48)] backdrop-blur-2xl'
+                : 'border border-white/80 bg-white/75 shadow-[0_12px_36px_rgba(24,52,46,0.14)] backdrop-blur-2xl'
+            }
+            highlightClassName="bg-white shadow-sm dark:bg-white/22"
+          />
+        </div>
+      )}
+
       {modal === 'settings' && (
         <SettingsModal
           onReplace={() => {
             setRevision((n) => n + 1)
             setMinutes(3)
-            setToast('')
             setHomeSection('breath')
           }}
           settings={settings}
           onClose={() => setModal(null)}
         />
       )}
+
       {modal === 'quick-worry' && (
         <QuickWorryModal
           worryTime={settings.worryTime}
           onClose={() => setModal(null)}
-          onSaved={() => setToast(`已寄存，留到 ${settings.worryTime}`)}
+          onSaved={() => {
+            glassToast.success('已存入寄存箱', { description: `留到 ${settings.worryTime} 再处理` })
+          }}
         />
       )}
+
+      {toaster}
     </div>
   )
 }

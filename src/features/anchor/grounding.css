@@ -1,0 +1,247 @@
+.ground {
+  --ink: #183e38;
+  --soft: #405f59;
+  --accent: #24695c;
+  --on-accent: white;
+  --faint: #2a706525;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  text-align: center;
+  padding: max(10px, env(safe-area-inset-top)) 0 max(15px, env(safe-area-inset-bottom));
+}
+.dark-scene .ground {
+  --ink: #fafbf6;
+  --soft: #d1dfdf;
+  --accent: #c7eadd;
+  --on-accent: #153831;
+  --faint: #d2efe040;
+}
+.ground button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--soft);
+  transition:
+    background 0.18s ease,
+    transform 0.18s ease;
+}
+.ground button:hover:not(:disabled) {
+  background-color: var(--faint);
+}
+.ground button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ground button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.ground-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.ground-head button:first-child {
+  justify-self: start;
+}
+.ground-head button:last-child {
+  justify-self: end;
+}
+.ground-head button[aria-pressed='true'] {
+  background: var(--faint);
+  color: var(--ink);
+}
+.ground-body,
+.ground-content,
+.ground-description,
+.ground-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ground-body {
+  flex: 1;
+  justify-content: center;
+  padding: 12px 0;
+  gap: clamp(8px, 2.5dvh, 25px);
+}
+.ground-content {
+  width: 100%;
+  gap: clamp(18px, 5dvh, 48px);
+}
+.ground-art {
+  width: min(31dvh, 64vw, 275px);
+  aspect-ratio: 1;
+  background-size: 300% 200%;
+  background-repeat: no-repeat;
+  animation: ground-enter 0.55s ease-out both;
+}
+.dark-scene .ground-art {
+  filter: drop-shadow(0 8px 26px #fff4d521);
+}
+@keyframes ground-enter {
+  from {
+    opacity: 0.2;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.ground-description {
+  gap: 12px;
+}
+.ground-sense,
+.ground-progress,
+.ground-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ground-sense {
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.ground-progress {
+  gap: 5px;
+}
+.ground-progress i {
+  width: 6px;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--faint);
+}
+.ground-progress i[data-past='true'] {
+  background: var(--accent);
+  opacity: 0.55;
+}
+.ground-progress i[data-current='true'] {
+  width: 18px;
+  background: var(--accent);
+}
+.ground h1 {
+  font-size: clamp(23px, 6.6vw, 30px);
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  line-height: 1.4;
+}
+.ground-description p {
+  max-width: 21em;
+  text-wrap: balance;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--soft);
+}
+.ground-description small {
+  font-size: 13px;
+  color: var(--soft);
+}
+.ground-actions {
+  gap: 10px;
+  width: 100%;
+  max-width: 296px;
+}
+.ground .ground-main {
+  width: 100%;
+  min-height: 54px;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 32px;
+  box-shadow: 0 8px 24px #12372e1c;
+}
+.ground .ground-main:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.06);
+}
+.ground-links {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ground-links button[aria-pressed='true'],
+.ground .ground-save {
+  color: var(--accent);
+}
+.ground footer button {
+  font-size: 14px;
+}
+@media (max-height: 680px) {
+  .ground {
+    padding-block: max(5px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom));
+  }
+  .ground-art {
+    width: min(28dvh, 180px);
+  }
+  .ground-description,
+  .ground-actions {
+    gap: 6px;
+  }
+  .ground-content {
+    gap: 16px;
+  }
+  .ground-body {
+    gap: 8px;
+    padding-block: 6px;
+  }
+  .ground h1 {
+    font-size: 23px;
+  }
+  .ground-description p {
+    font-size: 15px;
+  }
+  .ground .ground-main {
+    min-height: 48px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .ground-body {
+    flex-direction: row;
+    gap: 14px;
+  }
+  .ground-content {
+    flex: 1;
+    gap: 8px;
+  }
+  .ground-art {
+    width: min(25vw, 155px);
+  }
+  .ground-description {
+    gap: 4px;
+  }
+  .ground-description p {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .ground-actions {
+    gap: 2px;
+  }
+  .ground h1 {
+    font-size: 20px;
+  }
+  .ground-links {
+    gap: 0;
+  }
+  .ground-links button {
+    padding: 0 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ground-art {
+    animation: none;
+  }
+}

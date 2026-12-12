@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CloudFog, MoonStar, Snowflake, Sun, Waves } from 'lucide-react'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { AMBIENCE_THEMES } from '../domain/ambience'
 import type { AmbienceTheme, AppSettings } from '../domain/types'
 import { db, resetLocalData } from '../storage/db'
@@ -82,8 +83,8 @@ export function SettingsModal({
                   onClick={() => setDraft({ ...draft, ambience: t.id })}
                   className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition-all ${
                     active
-                      ? 'border-sage bg-sage-light/70 ring-1 ring-sage'
-                      : 'border-line bg-canvas/70 hover:border-sage/50'
+                      ? 'border-sage bg-sage-light/70 ring-1 ring-sage dark:border-white/40 dark:bg-white/18 dark:ring-white/35'
+                      : 'border-black/8 bg-white/55 hover:border-sage/50 dark:border-white/12 dark:bg-white/6 dark:hover:border-white/30'
                   }`}
                 >
                   <span
@@ -101,7 +102,7 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className="space-y-3 border-t border-line pt-4">
+        <div className="space-y-3 border-t border-black/10 pt-4 dark:border-white/15">
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5 text-sm">
               <span className="block font-medium">担忧时间</span>
@@ -131,7 +132,7 @@ export function SettingsModal({
               checked={draft.soundEnabled}
               onChange={(e) => setDraft({ ...draft, soundEnabled: e.target.checked })}
             />
-            允许练习提示音
+            允许练习声音与语音引导
           </label>
           <label className="flex items-center gap-2.5 text-sm">
             <input
@@ -142,8 +143,10 @@ export function SettingsModal({
             />
             担忧时间提醒（页面打开时）
           </label>
-          <Button
-            variant="secondary"
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="bg-sage text-white"
             disabled={
               busy ||
               !draft.worryTime ||
@@ -167,13 +170,13 @@ export function SettingsModal({
             }
           >
             保存偏好
-          </Button>
+          </GlassButton>
         </div>
 
-        <details className="space-y-3 border-t border-line pt-4">
+        <details className="space-y-3 border-t border-black/10 pt-4 dark:border-white/15">
           <summary className="text-sm font-semibold">本地备份与恢复</summary>
           <div className="mt-3 space-y-3">
-            <p className="text-xs leading-5 text-muted">记录保存在当前浏览器。备份包含已保存的记录和设置，草稿除外。</p>
+            <p className="text-xs leading-5 text-muted dark:text-white/65">记录保存在当前浏览器。备份包含已保存的记录和设置，草稿除外。</p>
             <label className="block space-y-1.5 text-sm">
               <span className="font-medium">备份密码（至少 10 位）</span>
               <input
@@ -251,9 +254,9 @@ export function SettingsModal({
           </div>
         </details>
 
-        <details className="space-y-2 border-t border-line pt-4">
+        <details className="space-y-2 border-t border-black/10 pt-4 dark:border-white/15">
           <summary className="text-sm font-semibold">关于与求助方式</summary>
-          <div className="mt-2 space-y-2 text-xs leading-5 text-muted">
+          <div className="mt-2 space-y-2 text-xs leading-5 text-muted dark:text-white/65">
             <p>澄锚提供认知行为自助练习。新发、剧烈或异常的身体不适，请及时就医。</p>
             <p>
               中国大陆心理援助热线{' '}
@@ -269,8 +272,8 @@ export function SettingsModal({
           </div>
         </details>
 
-        <details className="border-t border-line pt-4">
-          <summary className="text-sm font-semibold text-[#924631]">清除本地数据</summary>
+        <details className="border-t border-black/10 pt-4 dark:border-white/15">
+          <summary className="text-sm font-semibold text-[#924631] dark:text-[#ff9b90]">清除本地数据</summary>
           <label className="my-4 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={erase} onChange={(e) => setErase(e.target.checked)} />
             删除全部练习、草稿和自定义卡片，并重置设置

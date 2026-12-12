@@ -11,12 +11,6 @@ export function AmbienceBackground({ theme }: { theme: AmbienceTheme }) {
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-all duration-700"
       style={{ background: cfg.bg }}
     >
-      {theme === 'mist' && (
-        <picture>
-          <source media="(max-aspect-ratio: 4/5)" srcSet={`${import.meta.env.BASE_URL}mist-phone.webp`} />
-          <img className="landscape" alt="" src={`${import.meta.env.BASE_URL}mist.webp`} />
-        </picture>
-      )}
       {theme === 'spotlight' && <SpotlightCone />}
       {theme === 'night' && <MoonHaze />}
       {theme !== 'mist' && <AmbientCanvas key={theme} theme={theme} />}

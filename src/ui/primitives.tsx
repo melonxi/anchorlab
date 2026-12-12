@@ -1,16 +1,27 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Info, X } from 'lucide-react'
+import { GlassDialog, GlassDialogContent, GlassDialogTitle } from '@/components/liquid-glass/glass-dialog'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import { ANXIETY_SCALE } from '../domain/catalogs'
 import { OUTCOME_LABEL, type OutcomeResult } from '../domain/types'
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-line bg-card p-5 ${className}`}>{children}</section>
+  return (
+    <section
+      className={`surface-card rounded-[26px] border border-white/75 bg-card/85 p-5 shadow-[0_8px_28px_rgba(24,52,46,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md ${className}`}
+    >
+      {children}
+    </section>
+  )
 }
 
 const variants = {
-  primary: 'bg-sage text-white hover:bg-[#3d5e52]',
-  secondary: 'border border-line bg-card text-ink hover:bg-sage-light',
-  ghost: 'text-sage hover:bg-sage-light',
+  primary:
+    'bg-sage text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_4px_14px_rgba(38,101,93,0.22)] hover:bg-[#1f564f]',
+  secondary:
+    'border border-black/10 bg-white/75 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-sm hover:bg-sage-light/80 dark:border-white/15 dark:bg-white/12 dark:text-white dark:hover:bg-white/20',
+  ghost:
+    'text-sage hover:bg-sage-light/70 dark:text-white/80 dark:hover:bg-white/12',
 }
 
 export function Button({
@@ -22,7 +33,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${variants[variant]} ${className}`}
       {...props}
     />
   )
@@ -92,21 +103,17 @@ export function Subnav({
   label?: string
 }) {
   return (
-    <nav aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl border border-line bg-[#eeece4]/70 p-1">
-      {items.map(([key, name]) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={selected === key}
-          onClick={() => onChange(key)}
-          className={`min-h-10 rounded-xl px-2 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-            selected === key ? 'bg-card text-sage shadow-sm' : 'text-muted hover:text-ink'
-          }`}
-        >
-          {name}
-        </button>
-      ))}
-    </nav>
+    <div className="flex justify-center">
+      <GlassTabs
+        aria-label={label}
+        size="md"
+        value={selected}
+        onValueChange={onChange}
+        options={items.map(([key, name]) => ({ value: key, label: name }))}
+        className="w-full justify-center border border-black/6 bg-black/[0.045] p-1 dark:border-white/12 dark:bg-white/10 [&>*]:flex-1"
+        highlightClassName="bg-white shadow-sm dark:bg-white/22"
+      />
+    </div>
   )
 }
 
@@ -223,7 +230,7 @@ export function TapScale({ label, value, onChange }: { label: string; value?: nu
 }
 
 export const inputClass =
-  'w-full min-w-0 rounded-xl border border-line bg-card px-3.5 py-3 text-sm text-ink placeholder:text-muted/70'
+  'w-full min-w-0 rounded-2xl border border-black/10 bg-white/75 px-3.5 py-3 text-sm text-ink placeholder:text-muted/70 outline-none transition-colors focus:border-sage/50 focus:bg-white dark:border-white/20 dark:bg-black/35 dark:text-white dark:placeholder:text-white/50 dark:focus:border-white/40 dark:focus:bg-black/45'
 
 export function Field({
   label,
@@ -300,45 +307,32 @@ export function ModalSheet({
   onClose: () => void
   children: ReactNode
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const id = useId()
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    dialog.showModal()
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      dialog.close()
-      document.body.style.overflow = overflow
-    }
-  }, [])
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={id}
-      className="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-line bg-card p-5 text-ink shadow-xl backdrop:bg-ink/35 sm:inset-0 sm:m-auto sm:w-[calc(100%-2rem)] sm:rounded-3xl sm:p-6"
-      onCancel={e => {
-        e.preventDefault()
-        onClose()
-      }}
-      onClick={e => {
-        if (e.target === e.currentTarget) {
-          const r = e.currentTarget.getBoundingClientRect()
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose()
-        }
+    <GlassDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
       }}
     >
-      <div className="no-print mb-4 flex items-center justify-between gap-4">
-        <h2 id={id} className="text-lg font-semibold">
-          {title}
-        </h2>
-        <Button variant="ghost" className="w-11 px-0" aria-label="关闭" onClick={onClose}>
-          <X size={19} />
-        </Button>
-      </div>
-      {children}
-    </dialog>
+      <GlassDialogContent
+        blur={12}
+        tint={0.74}
+        className="w-[min(32rem,calc(100%-1.5rem))] max-h-[88dvh] gap-3 rounded-[34px] px-5 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-6"
+      >
+        <div className="no-print flex shrink-0 items-center justify-between gap-4">
+          <GlassDialogTitle className="text-lg font-semibold">{title}</GlassDialogTitle>
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={onClose}
+            className="inline-flex size-9 items-center justify-center rounded-full bg-current/8 transition-colors hover:bg-current/15"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">{children}</div>
+      </GlassDialogContent>
+    </GlassDialog>
   )
 }
 

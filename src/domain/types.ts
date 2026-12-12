@@ -104,10 +104,17 @@ export interface SafetyBehaviorItem {
 export interface BaselineSession {
   id: string
   createdAt: number
-  type: 'pmr' | 'breathing' | 'mindfulness'
+  type: 'pmr' | 'breathing' | 'mindfulness' | 'grounding'
+  sensesNoticed?: number
   durationSec: number
   preTension?: number
   postTension?: number
+  pmr?: {
+    mode: 'active' | 'passive'
+    region?: import('./catalogs').PmrRegionId
+    completed: import('./catalogs').PmrRegionId[]
+    status: 'complete' | 'partial' | 'attempt'
+  }
 }
 
 export interface DailyBodyCheckin {

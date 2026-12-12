@@ -59,11 +59,12 @@ export function breathingCycle(elapsed: number, pattern: BreathPattern = 'calm-4
       return {
         phase,
         label: names[phase],
+        duration,
         phaseProgress: t / duration,
         remainingInPhaseSec: duration - t,
       }
     }
     t -= duration
   }
-  return { phase: 'inhale' as const, label: names.inhale, phaseProgress: 0, remainingInPhaseSec: 4 }
+  return { phase: 'inhale' as const, label: names.inhale, duration: 4, phaseProgress: 0, remainingInPhaseSec: 4 }
 }

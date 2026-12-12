@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
-import { enableAudio, playBreathCue, playSoftChime } from '../../audio/synth'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { GlassCard } from '@/components/liquid-glass/glass-card'
+import { enableAudio, playAirflow, playSoftChime } from '../../audio/synth'
 import { getAmbience } from '../../domain/ambience'
 import { ANXIETY_SCALE } from '../../domain/catalogs'
 import { breathingCycle, type BreathPhase } from '../../domain/breathing'
 import type { AppSettings, OutcomeResult } from '../../domain/types'
 import { db } from '../../storage/db'
-import { Button, Feedback, OutcomePicker, clock, inputClass, useAction } from '../../ui/primitives'
+import { GlassPillSelect } from '../../ui/GlassPillSelect'
+import { Feedback, OutcomePicker, clock, inputClass, useAction } from '../../ui/primitives'
 
 type AcutePattern = 'exhale-46' | 'calm-4364' | 'calm-555' | 'sigh'
+
+const PATTERN_OPTIONS = [
+  { value: 'exhale-46', label: '舒缓呼吸', detail: '吸 4 呼 6' },
+  { value: 'calm-4364', label: '长呼气', detail: '吸 4 停 3 呼 6 休 4' },
+  { value: 'calm-555', label: '等时呼吸', detail: '吸 5 停 5 呼 5 休 6' },
+  { value: 'sigh', label: '生理叹息', detail: '两吸一呼' },
+] as const
 
 const PHASE_COPY: Record<AcutePattern, Partial<Record<BreathPhase, { main: string; cue: string }>>> = {
   'exhale-46': {
@@ -60,9 +70,6 @@ export function WaveRider({
   const elapsedRef = useRef(0)
   const cycleStart = useRef(0)
   const soundEnabledRef = useRef(false)
-  const prevPhaseRef = useRef<BreathPhase | null>(null)
-  const patternRef = useRef<AcutePattern>(pattern)
-
   // Honest optional 0–10 ending level (never fabricated!)
   const [endLevel, setEndLevel] = useState<number | undefined>(undefined)
   const [prediction, setPrediction] = useState('')
@@ -72,7 +79,6 @@ export function WaveRider({
   const action = useAction()
 
   soundEnabledRef.current = sound && settings.soundEnabled
-  patternRef.current = pattern
 
   useEffect(() => {
     if (stage !== 'active' || paused) return
@@ -91,15 +97,6 @@ export function WaveRider({
         return
       }
       const cSec = Math.max(0, totalSec - cycleStart.current)
-      const current = breathingCycle(cSec, patternRef.current)
-
-      if (prevPhaseRef.current !== current.phase) {
-        prevPhaseRef.current = current.phase
-        if (current.phase !== 'rest') {
-          playBreathCue(current.phase, soundEnabledRef.current)
-        }
-      }
-
       if (totalSec - elapsedRef.current >= 1 / 30) {
         elapsedRef.current = totalSec
         setElapsed(totalSec)
@@ -116,6 +113,14 @@ export function WaveRider({
   }, [stage, paused, limit])
 
   const phase = breathingCycle(cycleElapsed, pattern)
+  const audible = stage === 'active' && !paused && sound && settings.soundEnabled
+  useEffect(() => {
+    if (!audible) return
+    const current = breathingCycle(elapsedRef.current - cycleStart.current, pattern)
+    if (current.phase === 'hold' || current.phase === 'rest') return
+    return playAirflow(current.phase, current.duration, current.phaseProgress)
+  }, [audible, pattern, phase.phase])
+
   const duration = Math.max(1, Math.round(elapsed))
   const showRingAndTimer = pattern !== 'sigh'
 
@@ -181,141 +186,137 @@ export function WaveRider({
               style={{ background: cfg.haloInner, transform: `scale(${scale * 1.03})` }}
             />
             <div
-              className="relative z-10 flex size-44 flex-col items-center justify-center rounded-full text-white ring-1 ring-white/25 will-change-transform"
+              className="relative z-10 flex size-44 flex-col items-center justify-center rounded-full text-white ring-1 ring-white/30 will-change-transform"
               style={{ background: cfg.orbBg, boxShadow: cfg.orbShadow, transform: `scale(${scale})` }}
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[3%] rounded-full border-t border-white/55"
+                style={{ background: 'linear-gradient(155deg, rgba(255,255,255,0.34), transparent 46%)' }}
+              />
               {showRingAndTimer && (
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 176 176"
                   className="pointer-events-none absolute inset-0 size-full -rotate-90"
                 >
-                  <circle cx="88" cy="88" r={ringRadius} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="2" />
+                  <circle cx="88" cy="88" r={ringRadius} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="2.2" />
                   <circle
                     cx="88"
                     cy="88"
                     r={ringRadius}
                     fill="none"
-                    stroke="rgba(255,255,255,0.58)"
-                    strokeWidth="2"
+                    stroke="rgba(255,255,255,0.72)"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
                     strokeDasharray={ringCircumference}
                     strokeDashoffset={ringOffset}
                   />
                 </svg>
               )}
-              <span aria-live="polite" className="text-2xl font-medium tracking-wider">
+              <span aria-live="polite" className="relative z-10 text-2xl font-medium tracking-wider">
                 {paused ? '已暂停' : copy.main}
               </span>
               {showRingAndTimer && (
-                <span aria-live="off" className="tabular mt-1 text-lg font-light tracking-wide text-white/95">
+                <span aria-live="off" className="tabular relative z-10 mt-1 text-lg font-light tracking-wide text-white/95">
                   {phaseSec}s
                 </span>
               )}
               {!paused && copy.cue && (
-                <span className={`${showRingAndTimer ? 'mt-0.5' : 'mt-1'} text-xs text-white`}>{copy.cue}</span>
+                <span className={`relative z-10 ${showRingAndTimer ? 'mt-0.5' : 'mt-1'} text-xs text-white/90`}>
+                  {copy.cue}
+                </span>
               )}
             </div>
           </div>
         </div>
 
-        <div
-          className={`flex w-full max-w-sm flex-col items-center gap-4 rounded-3xl p-4 backdrop-blur-lg ${cfg.dark ? 'bg-black/30' : 'bg-card/80'}`}
+        <GlassCard
+          blur={10}
+          tint={cfg.dark ? 0.44 : 0.62}
+          className="flex w-full max-w-sm flex-col items-center gap-4 rounded-[32px] p-4"
         >
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <label className={`duration ${cfg.dark ? 'bg-black/40 text-white' : 'text-ink'}`}>
-              {{ 'exhale-46': '舒缓呼吸', 'calm-4364': '长呼气', 'calm-555': '等时呼吸', sigh: '生理叹息' }[pattern]} ▾
-              <select
-                aria-label="呼吸方式"
-                value={pattern}
-                onChange={(e) => {
-                  const next = e.target.value as AcutePattern
-                  setPattern(next)
-                  patternRef.current = next
-                  cycleStart.current = elapsedRef.current
-                  prevPhaseRef.current = null
-                  setCycleElapsed(0)
-                }}
-              >
-                <option value="exhale-46">舒缓呼吸 · 吸 4 呼 6</option>
-                <option value="calm-4364">长呼气 · 吸 4 停 3 呼 6 休 4</option>
-                <option value="calm-555">等时呼吸 · 吸 5 停 5 呼 5 休 6</option>
-                <option value="sigh">生理叹息 · 两吸一呼</option>
-              </select>
-            </label>
-            <span className={`tabular text-sm ${cfg.dark ? 'text-white' : 'text-ink'}`}>
-              {minutes ? '剩余 ' + clock(Math.ceil(limit - elapsed)) : clock(elapsed)}
-            </span>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <GlassPillSelect
+              ariaLabel="呼吸方式"
+              size="md"
+              align="start"
+              value={pattern}
+              options={PATTERN_OPTIONS}
+              renderValue={(sel) => sel?.label ?? '舒缓呼吸'}
+              onValueChange={(v) => {
+                const next = v as AcutePattern
+                setPattern(next)
+                cycleStart.current = elapsedRef.current
+                setCycleElapsed(0)
+              }}
+            />
 
-            {settings.soundEnabled && (
-              <button
-                type="button"
-                aria-pressed={sound}
-                aria-label={sound ? '关闭提示音' : '开启提示音'}
-                onClick={() => {
-                  const next = !sound
-                  if (next) {
-                    enableAudio()
-                    playSoftChime(true)
-                  }
-                  setSound(next)
-                }}
-                className={`inline-flex size-11 items-center justify-center rounded-full transition-colors ${
-                  cfg.dark
-                    ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                    : 'text-muted hover:bg-sage-light hover:text-sage'
-                }`}
-              >
-                {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              <span className={`tabular text-sm font-medium ${cfg.dark ? 'text-white/90' : 'text-ink'}`}>
+                {minutes ? '剩余 ' + clock(Math.ceil(limit - elapsed)) : clock(elapsed)}
+              </span>
+
+              {settings.soundEnabled && (
+                <GlassButton
+                  size="md"
+                  tint={cfg.dark ? 0.22 : 0.35}
+                  aria-pressed={sound}
+                  aria-label={sound ? '关闭呼吸声' : '开启呼吸声'}
+                  className="w-10 !px-0"
+                  onClick={() => {
+                    const next = !sound
+                    if (next) enableAudio()
+                    setSound(next)
+                  }}
+                >
+                  {sound ? <Volume2 /> : <VolumeX />}
+                </GlassButton>
+              )}
+            </div>
           </div>
 
-          <div className="grid w-full grid-cols-2 gap-2">
-            <button
-              type="button"
+          <div className="grid w-full grid-cols-2 gap-2.5">
+            <GlassButton
+              size="md"
+              tint={cfg.dark ? 0.2 : 0.4}
+              className="w-full"
               onClick={() => setPaused((p) => !p)}
-              className={`min-h-11 rounded-xl border text-sm font-semibold ${cfg.dark ? 'border-white/30 text-white' : 'border-sage text-sage'}`}
             >
               {paused ? '继续' : '暂停'}
-            </button>
+            </GlassButton>
+            <GlassButton
+              size="md"
+              material={cfg.dark ? 'clear' : 'tinted'}
+              tint={0.35}
+              className={cfg.dark ? 'w-full' : 'w-full bg-sage text-white'}
+              onClick={() => setStage('reflect')}
+            >
+              结束练习
+            </GlassButton>
             <button
               type="button"
               onClick={() => {
-                setStage('reflect')
+                setPaused(true)
+                onSwitchGrounding()
               }}
-              className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
-                cfg.dark
-                  ? 'border border-white/18 bg-white/14 text-white backdrop-blur-md hover:bg-white/22'
-                  : 'bg-sage text-white hover:bg-[#3d5e52]'
-              }`}
-            >
-              结束练习
-            </button>
-            <button
-              type="button"
-              onClick={onSwitchGrounding}
-              className={`col-span-2 min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
-                cfg.dark ? 'text-white/65 hover:bg-white/8 hover:text-white' : 'text-muted hover:bg-sage-light'
+              className={`col-span-2 min-h-10 w-full rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                cfg.dark ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-muted hover:bg-black/5 hover:text-ink'
               }`}
             >
               切换到感官着陆
             </button>
           </div>
-        </div>
+        </GlassCard>
       </div>
     )
   }
 
-  // Reflect card adapts smoothly to dark mindscapes (never blinding white on Spotlight/Night!)
-  const reflectCardClass = cfg.dark
-    ? 'border-white/14 bg-[#1a1f24]/92 text-white backdrop-blur-md'
-    : 'border-line bg-card/95 text-ink backdrop-blur-md'
-  const mutedText = cfg.dark ? 'text-white/65' : 'text-muted'
+  const mutedText = cfg.dark ? 'text-white/70' : 'text-muted'
 
   return (
     <div className="flex min-h-[calc(100dvh-6rem)] w-full flex-col justify-center">
-      <div className={`w-full space-y-5 rounded-3xl border p-6 ${reflectCardClass}`}>
+      <GlassCard blur={12} tint={cfg.dark ? 0.58 : 0.78} className="w-full space-y-5 rounded-[34px] p-6">
         <div className="space-y-1 text-center">
           <h2 className="text-2xl font-semibold">练习结束</h2>
           <p className={`tabular text-xs ${mutedText}`}>练习时长 {clock(duration)}</p>
@@ -339,14 +340,14 @@ export function WaveRider({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setEndLevel(active ? undefined : i)}
-                  className={`min-h-10 rounded-lg border text-sm font-semibold transition-colors ${
+                  className={`min-h-10 rounded-xl border text-sm font-semibold transition-all active:scale-95 ${
                     active
                       ? cfg.dark
                         ? 'border-white/40 bg-white/25 text-white'
-                        : 'border-sage bg-sage text-white'
+                        : 'border-sage bg-sage text-white shadow-sm'
                       : cfg.dark
-                        ? 'border-white/12 bg-white/6 text-white/75 hover:bg-white/14'
-                        : 'border-line bg-canvas text-muted hover:bg-sage-light'
+                        ? 'border-white/12 bg-white/8 text-white/80 hover:bg-white/16'
+                        : 'border-black/8 bg-white/65 text-muted hover:bg-sage-light'
                   }`}
                 >
                   {i}
@@ -358,7 +359,7 @@ export function WaveRider({
 
         <details
           className={`rounded-2xl border px-3.5 py-2.5 ${
-            cfg.dark ? 'border-white/12 bg-white/6' : 'border-line bg-canvas/60'
+            cfg.dark ? 'border-white/14 bg-white/8' : 'border-black/8 bg-white/55'
           }`}
         >
           <summary className={`text-xs font-medium ${mutedText}`}>记录刚才担心的事（选填）</summary>
@@ -366,7 +367,7 @@ export function WaveRider({
             <input
               className={
                 cfg.dark
-                  ? 'w-full min-w-0 rounded-xl border border-white/15 bg-black/25 px-3.5 py-3 text-sm text-white placeholder:text-white/40'
+                  ? 'w-full min-w-0 rounded-xl border border-white/15 bg-black/25 px-3.5 py-3 text-sm text-white placeholder:text-white/45'
                   : inputClass
               }
               aria-label="刚才最担心什么"
@@ -382,32 +383,28 @@ export function WaveRider({
         <Feedback message={action.error} />
 
         <div className="flex flex-col gap-2">
-          {cfg.dark ? (
-            <button
-              type="button"
-              disabled={action.busy}
-              onClick={() => void saveAndClose()}
-              className="min-h-11 w-full rounded-xl border border-white/18 bg-white/16 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/24 disabled:opacity-50"
-            >
-              保存记录
-            </button>
-          ) : (
-            <Button className="w-full" disabled={action.busy} onClick={() => void saveAndClose()}>
-              保存记录
-            </Button>
-          )}
+          <GlassButton
+            size="lg"
+            material={cfg.dark ? 'clear' : 'tinted'}
+            tint={0.35}
+            className={cfg.dark ? 'w-full' : 'w-full bg-sage text-white'}
+            disabled={action.busy}
+            onClick={() => void saveAndClose()}
+          >
+            保存记录
+          </GlassButton>
           <button
             type="button"
             disabled={action.busy}
             onClick={onDone}
-            className={`col-span-2 min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
-              cfg.dark ? 'text-white/65 hover:bg-white/8 hover:text-white' : 'text-muted hover:bg-sage-light'
+            className={`min-h-11 w-full rounded-full px-4 py-2.5 text-sm font-medium transition-colors ${
+              cfg.dark ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-muted hover:bg-black/5 hover:text-ink'
             }`}
           >
             不保存
           </button>
         </div>
-      </div>
+      </GlassCard>
     </div>
   )
 }

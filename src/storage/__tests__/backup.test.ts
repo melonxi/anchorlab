@@ -44,3 +44,27 @@ it('clears personal entries and restores only default settings and cards', async
   expect(await database.settings.get('app')).toMatchObject({ level4Cue: '', worryNotifyEnabled: false })
   expect(await exportAllData(database)).not.toContain('private')
 })
+
+it('restores PMR detail and rejects a completed session without groups', async () => {
+  await ensureInitialSeed(database)
+  const snapshot = JSON.parse(await exportAllData(database))
+  const pmr = { mode: 'active', region: 'eyes', status: 'complete', completed: ['eyes'] }
+  snapshot.data.baselineSessions = [{ type: 'pmr', id: 'eyes', createdAt: 100, durationSec: 35, pmr }]
+  await importAllData(snapshot, database)
+  expect((await database.baselineSessions.get('eyes'))?.pmr).toEqual(pmr)
+  snapshot.data.baselineSessions[0].pmr.completed = []
+  await expect(importAllData(snapshot, database)).rejects.toThrow('备份数据不完整')
+})
+
+it('restores a grounding session and rejects invalid sense counts', async () => {
+  await ensureInitialSeed(database)
+  const snapshot = JSON.parse(await exportAllData(database))
+  const row = { type: 'grounding', id: 'g', createdAt: 100, durationSec: 32, sensesNoticed: 3 }
+  snapshot.data.baselineSessions = [row]
+  await importAllData(snapshot, database)
+  expect(await database.baselineSessions.get('g')).toEqual(row)
+  for (const count of [0, 6, 1.5]) {
+    row.sensesNoticed = count
+    await expect(importAllData(snapshot, database)).rejects.toThrow('备份数据不完整')
+  }
+})

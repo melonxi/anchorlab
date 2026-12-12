@@ -9,6 +9,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
+    resolve: {
+      alias: {
+        '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),

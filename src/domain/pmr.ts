@@ -53,10 +53,10 @@ export function evaluatePmrStep(stepElapsedSec: number, region: PmrRegion, mode:
   }
 }
 
+const passiveSequence = PASSIVE_PMR_ORDER.map(id => PMR_SEQUENCE.find(r => r.id === id)!)
+
 export function getPmrSequence(mode: PmrMode): readonly PmrRegion[] {
-  if (mode === 'active') return PMR_SEQUENCE
-  const map = new Map(PMR_SEQUENCE.map(r => [r.id, r]))
-  return PASSIVE_PMR_ORDER.map(id => map.get(id)!).filter(Boolean)
+  return mode === 'active' ? PMR_SEQUENCE : passiveSequence
 }
 
 export function totalPmrDurationSec(mode: PmrMode = 'active') {

@@ -34,7 +34,12 @@ export const useAppStore = create<State>(set => ({
       acuteMode: null,
       immersive: false,
     })),
-  setHomeSection: homeSection => set({ tab: 'home', homeSection, acuteMode: null, immersive: false }),
+  setHomeSection: section => set({
+    tab: 'home',
+    homeSection: section === 'grounding' ? 'breath' : section,
+    acuteMode: section === 'grounding' ? 'grounding' : null,
+    immersive: false,
+  }),
   openAcute: (mode = 'breath') => set({ acuteMode: mode, modal: null }),
   closeAcute: () => set({ acuteMode: null, immersive: false }),
   setModal: modal => set({ modal }),

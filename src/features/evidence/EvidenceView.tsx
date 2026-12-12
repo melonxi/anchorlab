@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRight, Check, Coffee, Dumbbell, Moon } from 'lucide-react'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
 import {
   computeEvidenceSummary,
   formatDate,
@@ -241,8 +242,10 @@ export function EvidenceView({
         )}
       </Card>
 
-      <Button
-        variant="secondary"
+      <GlassButton
+        size="lg"
+        tint={0.42}
+        icon={<ArrowUpRight />}
         className="w-full"
         onClick={() => {
           setReport(true)
@@ -250,8 +253,7 @@ export function EvidenceView({
         }}
       >
         导出复盘报告
-        <ArrowUpRight size={16} />
-      </Button>
+      </GlassButton>
 
       {report && (
         <ModalSheet title="复盘报告" onClose={() => setReport(false)}>

@@ -1,3 +1,4 @@
+import { getPmrSequence } from '../domain/pmr'
 import { db } from './db'
 
 const keys = [
@@ -27,6 +28,17 @@ const optional = (x: unknown, check: (v: unknown) => boolean) => x === undefined
 const one = (x: unknown, ...values: string[]) => text(x) && values.includes(x)
 const arr = (x: unknown, check: (v: unknown) => boolean) => Array.isArray(x) && x.every(check)
 const outcome = (x: unknown) => one(x, 'did_not_happen', 'milder', 'happened_coped', 'unclear')
+
+function validPmr(x: unknown) {
+  if (!object(x) || (x.mode !== 'active' && x.mode !== 'passive')) return false
+  const regions = getPmrSequence(x.mode)
+  const valid = (id: unknown) => regions.some(r => r.id === id)
+  if (!optional(x.region, valid) || !Array.isArray(x.completed)) return false
+  const ids = x.completed
+  if (!ids.every(valid) || new Set(ids).size !== ids.length || (x.region && ids.some(id => id !== x.region))) return false
+  const count = x.region ? 1 : regions.length
+  return x.status === (ids.length === 0 ? 'attempt' : ids.length === count ? 'complete' : 'partial')
+}
 
 function validate(key: Key, x: unknown): x is Obj {
   if (!object(x) || !text(x.id) || !x.id) return false
@@ -98,10 +110,14 @@ function validate(key: Key, x: unknown): x is Obj {
       return text(x.text) && num(x.delayMin, 1, 60) && num(x.resistedCount) && optional(x.lastResistedAt, num)
     case 'baselineSessions':
       return (
-        one(x.type, 'pmr', 'breathing', 'mindfulness') &&
+        one(x.type, 'pmr', 'breathing', 'mindfulness', 'grounding') &&
+        (x.type === 'grounding'
+          ? Number.isInteger(x.sensesNoticed) && num(x.sensesNoticed, 1, 5) && x.pmr === undefined
+          : x.sensesNoticed === undefined) &&
         num(x.durationSec) &&
         optional(x.preTension, level) &&
-        optional(x.postTension, level)
+        optional(x.postTension, level) &&
+        optional(x.pmr, validPmr)
       )
     case 'dailyCheckins':
       return bool(x.exercise) && bool(x.lowCaffeine) && bool(x.goodSleep)

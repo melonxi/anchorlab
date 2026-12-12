@@ -1,59 +1,67 @@
 import { useState } from 'react'
-import { PenLine, ChevronDown, Timer, Play } from 'lucide-react'
+import { PenLine, Timer, Play } from 'lucide-react'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { getAmbience } from '../../domain/ambience'
 import type { AmbienceTheme } from '../../domain/types'
 import { useAppStore } from '../../store/useAppStore'
 import { db } from '../../storage/db'
-import { Button, Feedback, ModalSheet, inputClass, useAction } from '../../ui/primitives'
+import { GlassPillSelect } from '../../ui/GlassPillSelect'
+import { Feedback, ModalSheet, inputClass, useAction } from '../../ui/primitives'
+
+const DURATION_OPTIONS = [
+  { value: '1', label: '1 分钟', detail: '快速平稳' },
+  { value: '3', label: '3 分钟', detail: '推荐' },
+  { value: '5', label: '5 分钟', detail: '深度平缓' },
+  { value: '10', label: '10 分钟', detail: '充分放松' },
+  { value: '0', label: '不限时', detail: '随心结束' },
+] as const
 
 export function HomeView({
-  toast,
   ambience,
   minutes,
   setMinutes,
 }: {
-  toast: string
   ambience: AmbienceTheme
   minutes: number
   setMinutes: (minutes: number) => void
 }) {
   const { openAcute, setModal } = useAppStore()
   const cfg = getAmbience(ambience)
+
   return (
     <div className="breath-home">
       <div className="orb-stage">
-        <div className="ripples" style={{ color: cfg.accentText }}>
-          <i />
-          <i />
-          <i />
-          <button className="start-orb" style={{ background: cfg.orbBg }} onClick={() => openAcute('breath')}>
-            <Play size={30} fill="currentColor" strokeWidth={1} />
-            开始呼吸
-          </button>
-        </div>
-        <label className="duration">
-          <Timer size={17} />
-          {minutes ? `${minutes} 分钟` : '不限时'}
-          <ChevronDown size={15} />
-          <select aria-label="呼吸时长" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-            {[1, 3, 5, 10, 0].map((n) => (
-              <option value={n} key={n}>
-                {n ? `${n} 分钟` : '不限时'}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="relative">
-        {toast && (
-          <p role="status" className="absolute bottom-full mb-2 w-full text-center text-sm">
-            {toast}
-          </p>
-        )}
-        <button className="quick" onClick={() => setModal('quick-worry')}>
-          <PenLine size={17} />
-          记下担忧
+        <button
+          type="button"
+          className="start-orb"
+          style={{ background: cfg.orbBg, boxShadow: cfg.orbShadow }}
+          onClick={() => openAcute('breath')}
+        >
+          <Play size={28} fill="currentColor" strokeWidth={1.2} />
+          开始呼吸
         </button>
+
+        <GlassPillSelect
+          ariaLabel="呼吸时长"
+          size="md"
+          value={String(minutes)}
+          options={DURATION_OPTIONS}
+          icon={<Timer size={16} />}
+          renderValue={(sel) => sel?.label ?? (minutes ? `${minutes} 分钟` : '不限时')}
+          onValueChange={(v) => setMinutes(Number(v))}
+        />
+      </div>
+
+      <div className="relative">
+        <GlassButton
+          size="lg"
+          tint={cfg.dark ? 0.22 : 0.36}
+          icon={<PenLine />}
+          iconPosition="start"
+          onClick={() => setModal('quick-worry')}
+        >
+          先记下担忧
+        </GlassButton>
       </div>
     </div>
   )
@@ -89,20 +97,26 @@ export function QuickWorryModal({
   }
 
   return (
-    <ModalSheet title="记下担忧" onClose={onClose}>
+    <ModalSheet title="先记下担忧" onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => void submit(e)}>
         <input
           autoFocus
           className={inputClass}
           aria-label="写一句担忧"
-          placeholder="你在担心什么？"
+          placeholder="你在担心什么？先放这里，晚点再想"
           maxLength={600}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <Button type="submit" className="w-full" disabled={!text.trim() || action.busy}>
+        <GlassButton
+          type="submit"
+          size="lg"
+          material="tinted"
+          className="w-full bg-sage text-white"
+          disabled={!text.trim() || action.busy}
+        >
           存入寄存箱 · {worryTime}
-        </Button>
+        </GlassButton>
         <Feedback message={action.error} />
       </form>
     </ModalSheet>

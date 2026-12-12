@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Cloud, PenLine, Footprints } from 'lucide-react'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import type { AppSettings, EvidenceData } from '../domain/types'
 import type { computeEvidenceSummary } from '../domain/evidence'
 import { db } from '../storage/db'
@@ -52,25 +53,19 @@ export function PracticeView({
 
       {practiceSection === 'thought' && (
         <>
-          <div className="flex gap-2">
-            {(
-              [
-                ['record', '思维记录'],
-                ['coping', '应对卡'],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={thoughtTab === k}
-                onClick={() => setThoughtTab(k)}
-                className={`min-h-9 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                  thoughtTab === k ? 'bg-sage-light text-sage' : 'text-muted hover:bg-card'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex">
+            <GlassTabs
+              aria-label="梳理想法工具"
+              size="md"
+              value={thoughtTab}
+              onValueChange={setThoughtTab}
+              options={[
+                { value: 'record', label: '思维记录' },
+                { value: 'coping', label: '应对卡' },
+              ]}
+              className="border border-white/75 bg-white/55 shadow-[0_6px_20px_rgba(24,52,46,0.06)] backdrop-blur-md"
+              highlightClassName="bg-white shadow-sm"
+            />
           </div>
           {thoughtTab === 'record' ? (
             <ThoughtRecordFlow records={data.thoughtRecords} />
@@ -83,25 +78,19 @@ export function PracticeView({
       {practiceSection === 'exposure' && (
         <>
           {!immersive && (
-            <div className="flex gap-2">
-              {(
-                [
-                  ['ladders', '暴露练习'],
-                  ['safety', '减少反复确认'],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={exposureTab === k}
-                  onClick={() => setExposureTab(k)}
-                  className={`min-h-9 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    exposureTab === k ? 'bg-sage-light text-sage' : 'text-muted hover:bg-card'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex">
+              <GlassTabs
+                aria-label="行动练习工具"
+                size="md"
+                value={exposureTab}
+                onValueChange={setExposureTab}
+                options={[
+                  { value: 'ladders', label: '暴露练习' },
+                  { value: 'safety', label: '减少反复确认' },
+                ]}
+                className="border border-white/75 bg-white/55 shadow-[0_6px_20px_rgba(24,52,46,0.06)] backdrop-blur-md"
+                highlightClassName="bg-white shadow-sm"
+              />
             </div>
           )}
           {exposureTab === 'ladders' ? (

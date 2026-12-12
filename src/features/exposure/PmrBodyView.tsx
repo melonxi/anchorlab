@@ -1,1303 +1,650 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, Pause, Play, RefreshCw, RotateCcw, SkipForward, Volume2, VolumeX } from 'lucide-react'
-import { PMR_SEQUENCE, type PmrRegionId } from '../../domain/catalogs'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { guideCue, preferredGuide, type Guide, type Tone } from '../../audio/pmrGuide'
+import { enableAudio, playAirflow } from '../../audio/synth'
 import {
   CLOSING_WAVE_SEC,
   evaluatePmrStep,
   getPmrSequence,
-  INTRO_BREATH_COUNT,
   INTRO_BREATH_SEC,
+  PASSIVE_STEP_SEC,
   totalPmrDurationSec,
   type PmrMode,
-  type PmrPhase,
 } from '../../domain/pmr'
-import { enableAudio, playBreathCue, playSoftChime } from '../../audio/synth'
-import type { AppSettings } from '../../domain/types'
+import { PREP_SEC, startPmr, updatePmr, type PmrSession } from '../../domain/pmrSession'
+import type { AppSettings, BaselineSession } from '../../domain/types'
+import type { PmrRegion } from '../../domain/catalogs'
 import { db } from '../../storage/db'
 import { useAppStore } from '../../store/useAppStore'
-import { Button, Card, Feedback, Subnav, TapScale, clock, useAction } from '../../ui/primitives'
+import { Button, Feedback, ModalSheet, TapScale, clock, useAction } from '../../ui/primitives'
 import { MuscleActionDemo } from './MuscleActionDemo'
+import { PmrFigure } from './PmrFigure'
+import './pmr.css'
 
-interface RegionVisual {
-  id: PmrRegionId
-  paths: readonly string[]
-  anchors: readonly (readonly [number, number])[]
-  overlayOnly?: boolean
-}
+const guides = { silent: '静音', tones: '提示音', voice: '语音' }
+const backView = (region: PmrRegion) => region.posterior || region.id === 'calves'
+const instruction = (r: PmrRegion) => r.cue
+const title = (r: PmrRegion) => (r.id === 'chest' ? '自然呼吸' : '轻轻收紧')
+const seconds = (n: number) => Math.max(1, Math.ceil(n))
+const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-/** Primary non-overlapping silhouette regions (always rendered as base figure) */
-const BASE_REGIONS: readonly RegionVisual[] = [
-  {
-    id: 'forehead',
-    paths: ['M 99 39 C 99 20, 141 20, 141 39 L 140 42 Q 120 44 100 42 Z'],
-    anchors: [[120, 31]],
-  },
-  {
-    id: 'eyes',
-    paths: ['M 100 43 Q 120 45 140 43 L 139 54 Q 120 56 101 54 Z'],
-    anchors: [
-      [111, 49],
-      [129, 49],
-    ],
-  },
-  {
-    id: 'jaw',
-    paths: ['M 101 55 Q 120 57 139 55 C 138 66 132 73 127 76 L 113 76 C 108 73 102 66 101 55 Z'],
-    anchors: [[120, 65]],
-  },
-  {
-    id: 'neck',
-    paths: ['M 113 77 L 127 77 L 129 89 Q 120 92 111 89 Z'],
-    anchors: [[120, 83]],
-  },
-  {
-    id: 'shoulders',
-    paths: [
-      'M 91 92 C 74 93 64 102 60 116 L 78 122 L 90 103 Z',
-      'M 149 92 C 166 93 176 102 180 116 L 162 122 L 150 103 Z',
-    ],
-    anchors: [
-      [74, 105],
-      [166, 105],
-    ],
-  },
-  {
-    id: 'biceps',
-    paths: [
-      'M 60 118 L 78 123 L 69 167 C 66 171 58 171 53 166 Z',
-      'M 180 118 L 162 123 L 171 167 C 174 171 182 171 187 166 Z',
-    ],
-    anchors: [
-      [65, 144],
-      [175, 144],
-    ],
-  },
-  {
-    id: 'fists',
-    paths: [
-      'M 52 169 C 49 180 43 199 39 213 C 35 224 41 232 49 231 C 55 230 58 223 60 214 L 68 175 C 67 171 56 168 52 169 Z',
-      'M 188 169 C 191 180 197 199 201 213 C 205 224 199 232 191 231 C 185 230 182 223 180 214 L 172 175 C 173 171 184 168 188 169 Z',
-    ],
-    anchors: [
-      [48, 212],
-      [192, 212],
-    ],
-  },
-  {
-    id: 'chest',
-    paths: ['M 92 92 Q 120 88 148 92 L 153 116 C 153 132 148 144 145 151 Q 120 154 95 151 C 92 144 87 132 87 116 Z'],
-    anchors: [[120, 122]],
-  },
-  {
-    id: 'stomach',
-    paths: ['M 95 153 Q 120 156 145 153 L 147 186 C 147 193 146 199 144 203 Q 120 206 96 203 C 94 199 93 193 93 186 Z'],
-    anchors: [[120, 179]],
-  },
-  {
-    id: 'buttocks',
-    paths: ['M 95 205 Q 120 208 145 205 C 149 212 150 219 148 225 Q 120 230 92 225 C 90 219 91 212 95 205 Z'],
-    anchors: [
-      [106, 216],
-      [134, 216],
-    ],
-  },
-  {
-    id: 'thighs',
-    paths: [
-      'M 92 227 Q 105 231 117 229 L 114 297 C 113 303 107 306 101 306 C 95 306 91 301 90 295 L 88 238 C 88 232 90 228 92 227 Z',
-      'M 148 227 Q 135 231 123 229 L 126 297 C 127 303 133 306 139 306 C 145 306 149 301 150 295 L 152 238 C 152 232 150 228 148 227 Z',
-    ],
-    anchors: [
-      [102, 266],
-      [138, 266],
-    ],
-  },
-  {
-    id: 'calves',
-    paths: [
-      'M 90 310 C 95 308 109 308 113 310 L 111 376 Q 101 378 91 376 Z',
-      'M 150 310 C 145 308 131 308 127 310 L 129 376 Q 139 378 149 376 Z',
-    ],
-    anchors: [
-      [101, 344],
-      [139, 344],
-    ],
-  },
-  {
-    id: 'feet',
-    paths: [
-      'M 91 379 Q 101 381 111 379 L 113 394 C 113 400 102 402 92 401 C 83 400 79 396 81 390 C 83 385 88 383 91 379 Z',
-      'M 149 379 Q 139 381 129 379 L 127 394 C 127 400 138 402 148 401 C 157 400 161 396 159 390 C 157 385 152 383 149 379 Z',
-    ],
-    anchors: [
-      [97, 392],
-      [143, 392],
-    ],
-  },
-]
-
-/** Posterior overlay regions (illuminated with a clean dashed contour when active) */
-const POSTERIOR_OVERLAYS: readonly RegionVisual[] = [
-  {
-    id: 'triceps',
-    overlayOnly: true,
-    paths: [
-      'M 57 120 L 66 122 L 59 170 C 55 171 51 168 51 162 Z',
-      'M 183 120 L 174 122 L 181 170 C 185 171 189 168 189 162 Z',
-    ],
-    anchors: [
-      [58, 146],
-      [182, 146],
-    ],
-  },
-  {
-    id: 'shoulder_blades',
-    overlayOnly: true,
-    paths: [
-      'M 94 100 C 102 98 112 103 114 114 L 111 139 C 103 140 94 132 92 119 Z',
-      'M 146 100 C 138 98 128 103 126 114 L 129 139 C 137 140 146 132 148 119 Z',
-    ],
-    anchors: [
-      [104, 119],
-      [136, 119],
-    ],
-  },
-  {
-    id: 'lower_back',
-    overlayOnly: true,
-    paths: ['M 96 173 Q 120 170 144 173 L 146 199 Q 120 203 94 199 Z'],
-    anchors: [[120, 187]],
-  },
-]
-
-const ALL_VISUALS = [...BASE_REGIONS, ...POSTERIOR_OVERLAYS]
-const REGION_BY_ID = Object.fromEntries(PMR_SEQUENCE.map(r => [r.id, r])) as Record<PmrRegionId, (typeof PMR_SEQUENCE)[number]>
-const VISUAL_BY_ID = Object.fromEntries(ALL_VISUALS.map(r => [r.id, r])) as Record<PmrRegionId, RegionVisual>
-
-function BodyMap({
-  activeId,
-  completedIds,
-  phase,
-  phaseProgress,
-  waveProgress,
-  compact = false,
-  interactive,
-  onSelect,
-}: {
-  activeId: PmrRegionId | null
-  completedIds: ReadonlySet<PmrRegionId>
-  phase: PmrPhase | 'idle' | 'wave'
-  phaseProgress: number
-  waveProgress?: number
-  compact?: boolean
-  interactive: boolean
-  onSelect: (id: PmrRegionId) => void
-}) {
-  const activeVisual = activeId ? VISUAL_BY_ID[activeId] : null
-  const activeMeta = activeId ? REGION_BY_ID[activeId] : null
-  const ripple1 = phase === 'release' ? (phaseProgress * 2.6) % 1 : 0
-  const ripple2 = phase === 'release' ? (phaseProgress * 2.6 + 0.5) % 1 : 0
-  const tensePulse = phase === 'tense' ? 0.5 + 0.5 * Math.sin(phaseProgress * Math.PI * 4) : 0
-  const waveY = waveProgress !== undefined ? 14 + waveProgress * 392 : -100
-
+function Rating({ before, value, set }: { before?: boolean; value?: number; set: (v?: number) => void }) {
   return (
-    <div className="relative flex justify-center">
-      {activeMeta?.posterior && phase !== 'wave' && (
-        <span className="pointer-events-none absolute top-0 right-1 rounded-full bg-earth-light/85 px-2.5 py-0.5 text-[11px] font-medium text-[#7b5230]">
-          后侧肌群
-        </span>
-      )}
-      <svg
-        viewBox="0 0 240 416"
-        role="group"
-        aria-label="全身肌群交互图"
-        className={`mx-auto w-auto select-none ${compact ? 'h-[228px] sm:h-[252px]' : 'h-[264px] sm:h-[296px]'}`}
-      >
-        <defs>
-          <radialGradient id="pmr-tense-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#c98850" stopOpacity="0.5" />
-            <stop offset="65%" stopColor="#c98850" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#c98850" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="pmr-release-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#4f7265" stopOpacity="0.34" />
-            <stop offset="65%" stopColor="#6c9686" stopOpacity="0.12" />
-            <stop offset="100%" stopColor="#6c9686" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="pmr-idle-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#5a7684" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#5a7684" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="pmr-wave-sweep" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4f7265" stopOpacity="0" />
-            <stop offset="48%" stopColor="#689483" stopOpacity="0.45" />
-            <stop offset="52%" stopColor="#e9f5ef" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#4f7265" stopOpacity="0" />
-          </linearGradient>
-          <clipPath id="pmr-body-clip">
-            {BASE_REGIONS.flatMap(r => r.paths.map((d, i) => <path key={`${r.id}-${i}`} d={d} />))}
-          </clipPath>
-        </defs>
-
-        <ellipse cx="120" cy="405" rx="48" ry="6" fill="#d9d4c7" opacity="0.5" />
-
-        {/* Glow & release ripples behind active region */}
-        {activeVisual &&
-          phase !== 'wave' &&
-          activeVisual.anchors.map(([cx, cy], idx) => (
-            <g key={`glow-${idx}`} className="pointer-events-none">
-              <circle
-                cx={cx}
-                cy={cy}
-                r={phase === 'tense' ? 36 + tensePulse * 8 : phase === 'release' ? 44 + phaseProgress * 14 : 32}
-                fill={
-                  phase === 'tense'
-                    ? 'url(#pmr-tense-glow)'
-                    : phase === 'release'
-                      ? 'url(#pmr-release-glow)'
-                      : 'url(#pmr-idle-glow)'
-                }
-              />
-              {phase === 'release' && (
-                <>
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={12 + ripple1 * 42}
-                    fill="none"
-                    stroke="#4f7265"
-                    strokeWidth="1.5"
-                    strokeOpacity={Math.max(0, (1 - ripple1) * 0.45)}
-                  />
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={12 + ripple2 * 42}
-                    fill="none"
-                    stroke="#6f9988"
-                    strokeWidth="1.2"
-                    strokeOpacity={Math.max(0, (1 - ripple2) * 0.35)}
-                  />
-                </>
-              )}
-            </g>
-          ))}
-
-        {/* Base 13 front silhouette regions */}
-        {BASE_REGIONS.map(r => {
-          const isActive = activeId === r.id
-          const isDone = completedIds.has(r.id)
-          const meta = REGION_BY_ID[r.id]
-
-          let fill = '#e5dfd3'
-          let stroke = '#cfc8b8'
-          let strokeWidth = 1.2
-          let dashArray: string | undefined
-
-          if (phase === 'wave') {
-            fill = '#bdd4c8'
-            stroke = '#7ea391'
-          } else if (isActive && phase === 'tense') {
-            fill = '#c98850'
-            stroke = '#a46834'
-            strokeWidth = 1.75
-            if (meta.posterior) dashArray = '4 2.5'
-          } else if (isActive && phase === 'release') {
-            fill = '#598172'
-            stroke = '#3e6255'
-            strokeWidth = 1.65
-            if (meta.posterior) dashArray = '4 2.5'
-          } else if (isActive) {
-            fill = '#8ba99c'
-            stroke = '#4f7265'
-            strokeWidth = 1.6
-            if (meta.posterior) dashArray = '4 2.5'
-          } else if (isDone) {
-            fill = '#c2d7cc'
-            stroke = '#7fa392'
-            strokeWidth = 1.25
-          }
-
-          return (
-            <g
-              key={r.id}
-              role={interactive ? 'button' : undefined}
-              tabIndex={interactive ? 0 : undefined}
-              aria-label={`${meta.region}${isActive ? '（当前）' : isDone ? '（已放松）' : ''}`}
-              aria-pressed={interactive ? isActive : undefined}
-              onClick={() => interactive && onSelect(r.id)}
-              onKeyDown={e => {
-                if (interactive && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault()
-                  onSelect(r.id)
-                }
-              }}
-              className={interactive ? 'cursor-pointer outline-none focus-visible:opacity-90' : undefined}
-            >
-              {r.paths.map((d, idx) => (
-                <path
-                  key={idx}
-                  d={d}
-                  fill={fill}
-                  stroke={stroke}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={dashArray}
-                  strokeLinejoin="round"
-                  style={{ transition: 'fill 360ms ease, stroke 360ms ease' }}
-                />
-              ))}
-            </g>
-          )
-        })}
-
-        {/* Posterior overlays (triceps, shoulder blades, lower back) shown when active or completed */}
-        {POSTERIOR_OVERLAYS.map(r => {
-          const isActive = activeId === r.id
-          const isDone = completedIds.has(r.id)
-          if (!isActive && !isDone) return null
-          if (phase === 'wave') return null
-
-          const fill =
-            isActive && phase === 'tense'
-              ? 'rgba(201, 136, 80, 0.88)'
-              : isActive && phase === 'release'
-                ? 'rgba(89, 129, 114, 0.88)'
-                : isActive
-                  ? 'rgba(139, 169, 156, 0.85)'
-                  : 'rgba(127, 163, 146, 0.35)'
-
-          const stroke =
-            isActive && phase === 'tense'
-              ? '#965d2b'
-              : isActive
-                ? '#3e6255'
-                : '#7fa392'
-
-          return (
-            <g key={`overlay-${r.id}`} className="pointer-events-none">
-              {r.paths.map((d, idx) => (
-                <path
-                  key={idx}
-                  d={d}
-                  fill={fill}
-                  stroke={stroke}
-                  strokeWidth={isActive ? 1.6 : 1}
-                  strokeDasharray="4 2.5"
-                  strokeLinejoin="round"
-                  style={{ transition: 'fill 360ms ease, stroke 360ms ease' }}
-                />
-              ))}
-            </g>
-          )
-        })}
-
-        {/* Symmetrical completed dots on relaxed base regions */}
-        {phase !== 'wave' &&
-          BASE_REGIONS.map(r => {
-            if (!completedIds.has(r.id) || activeId === r.id) return null
-            return r.anchors.map(([cx, cy], idx) => (
-              <circle
-                key={`done-${r.id}-${idx}`}
-                cx={cx}
-                cy={cy}
-                r="2.6"
-                fill="#4f7265"
-                opacity="0.58"
-                className="pointer-events-none"
-              />
-            ))
-          })}
-
-        {/* Head-to-toe closing relaxation wave sweep (clipped cleanly to body silhouette) */}
-        {phase === 'wave' && (
-          <g clipPath="url(#pmr-body-clip)" className="pointer-events-none">
-            <rect x="20" y={waveY - 58} width="200" height="116" fill="url(#pmr-wave-sweep)" />
-          </g>
-        )}
-      </svg>
+    <div className="pmr-rating">
+      <TapScale
+        label={(before ? '练习前' : '练习后') + '紧绷度（选填）'}
+        value={value}
+        onChange={(v) => set(v === value ? undefined : v)}
+      />
+      <div className="flex justify-between text-xs text-muted">
+        <span>0 完全放松</span>
+        <span>10 非常紧绷</span>
+      </div>
     </div>
   )
 }
 
-type Stage = 'ready' | 'intro' | 'active' | 'scan' | 'wave' | 'reflect' | 'done'
-
-export function PmrBodyView({
-  settings,
-  darkAtmosphere = false,
+function Regions({
+  items,
+  current,
+  completed = [],
+  choose,
 }: {
-  settings: AppSettings
-  darkAtmosphere?: boolean
+  items: readonly PmrRegion[]
+  current?: number
+  completed?: PmrSession['completed']
+  choose: (i: number) => void
 }) {
-  const setImmersive = useAppStore(s => s.setImmersive)
-  const [mode, setMode] = useState<PmrMode>('active')
-  const [stage, setStage] = useState<Stage>('ready')
-  const [selectedIndex, setSelectedIndex] = useState(0)
-  const [singleOnly, setSingleOnly] = useState(false)
-  const [returnToScan, setReturnToScan] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const [sound, setSound] = useState(false)
-  const [completedIds, setCompletedIds] = useState<Set<PmrRegionId>>(() => new Set())
-  const [stepElapsed, setStepElapsed] = useState(0)
-  const [introElapsed, setIntroElapsed] = useState(0)
-  const [waveElapsed, setWaveElapsed] = useState(0)
+  return (
+    <div className="pmr-regions">
+      {items.map((r, i) => (
+        <button type="button" key={r.id} aria-pressed={i === current} onClick={() => choose(i)}>
+          {r.region}
+          {i === current ? ' · 当前' : completed.includes(r.id) ? ' · 已练' : ''}
+        </button>
+      ))}
+    </div>
+  )
+}
 
+function Sound({
+  guide,
+  change,
+  failed,
+  failedPreview,
+}: {
+  failedPreview: () => void
+  guide: Guide
+  change: (value: Guide) => void
+  failed: boolean
+}) {
+  const stop = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(() => () => stop.current?.(), [guide])
+  return (
+    <div>
+      <div className="pmr-sound">
+        <div className="pmr-toggle" role="group" aria-label="声音引导">
+          {(Object.keys(guides) as Guide[]).map((g) => (
+            <button key={g} aria-pressed={g === guide} onClick={() => change(g)}>
+              {guides[g]}
+            </button>
+          ))}
+        </div>
+        {guide !== 'silent' && (
+          <button
+            className="pmr-text"
+            onClick={() => {
+              stop.current?.()
+              enableAudio()
+              stop.current = guideCue(guide, '放松双肩，保持自然呼吸。', 'release', failedPreview)
+            }}
+          >
+            <Volume2 size={16} />
+            试听
+          </button>
+        )}
+      </div>
+      {failed && (
+        <p role="status" className="pmr-note">
+          此设备未能播放中文语音，已切换到提示音。
+        </p>
+      )}
+      {guide === 'tones' && <p className="pmr-note">上行音提示收紧，下行音提示松开。开场跟随呼吸声。</p>}
+    </div>
+  )
+}
+
+function guidance(s: PmrSession, r: PmrRegion, next?: PmrRegion): [string, Tone?] {
+  if (s.paused) return ['']
+  if (s.countdown > 0) return ['准备继续', 'chime']
+  switch (s.stage) {
+    case 'intro':
+      return [s.elapsed % INTRO_BREATH_SEC < 3 ? '慢慢吸气' : '缓缓呼气']
+    case 'scan':
+      return ['全身扫描。如果还有紧绷，可以选择一个部位再练一遍。', 'chime']
+    case 'wave':
+      return ['让放松的感觉，从头顶慢慢流向脚尖。', 'chime']
+    case 'reflect':
+      return s.previous ? [''] : ['练习结束。', 'chime']
+    case 'prepare':
+      return [
+        '准备，' + r.region + '。' + (s.mode === 'active' ? (r.caution ?? '保持自然呼吸') : '只感受，不用力'),
+        'chime',
+      ]
+    case 'active': {
+      const step = evaluatePmrStep(s.elapsed, r, s.mode)
+      if (step.phase === 'tense') return [r.region + '。' + instruction(r), 'tense']
+      if (next && step.remainingSec <= PREP_SEC)
+        return ['接下来，' + next.region + '。' + (s.mode === 'active' ? (next.caution ?? '') : '')]
+      return [s.mode === 'passive' ? r.region + '。' + r.passiveCue : r.releaseCue, 'release']
+    }
+  }
+}
+
+function useGuide(s: PmrSession | null, guide: Guide, failed: () => void) {
+  const seq = s ? getPmrSequence(s.mode) : []
+  const [words, tone] = s
+    ? guidance(s, seq[s.index], s.single || s.extra ? undefined : seq[s.index + 1])
+    : ['', undefined]
+  const breath =
+    s?.stage === 'intro' && !s.paused && !s.countdown && guide === 'tones' ? s.elapsed % INTRO_BREATH_SEC : null
+  const inhale = breath === null ? null : breath < 3
+  const offset = useRef(breath)
+  offset.current = breath
+  useEffect(() => {
+    if (inhale === null || offset.current === null) return
+    return inhale
+      ? playAirflow('inhale', 3, offset.current / 3)
+      : playAirflow('exhale', 5, (offset.current - 3) / 5)
+  }, [inhale])
+  useEffect(() => guideCue(guide, words, tone, failed), [guide, words, tone, failed])
+}
+
+function Demo({
+  region,
+  tense,
+  progress,
+  preview,
+}: {
+  region: PmrRegion
+  tense?: boolean
+  progress: number
+  preview?: boolean
+}) {
+  return (
+    <div className="pmr-art">
+      <div className="pmr-locator">
+        <PmrFigure back={backView(region)} region={region.id} tense={tense} className="h-full" />
+        <span>{backView(region) ? '背面' : '正面'}</span>
+      </div>
+      <div className="pmr-demo">
+        <MuscleActionDemo region={region.id} progress={progress} preview={preview} tense={tense} />
+      </div>
+    </div>
+  )
+}
+
+export function PmrBodyView({ settings }: { settings: AppSettings }) {
+  const [mode, setMode] = useState<PmrMode>('active')
+  const [single, setSingle] = useState(false)
+  const [index, setIndex] = useState(0)
+  const [session, setSession] = useState<PmrSession | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [panel, setPanel] = useState<'region' | 'sound' | 'rating' | null>(null)
   const [before, setBefore] = useState<number>()
   const [after, setAfter] = useState<number>()
-  const [startedWall, setStartedWall] = useState(0)
-  const [totalActiveSec, setTotalActiveSec] = useState(0)
-
+  const [sound, setSound] = useState(preferredGuide)
+  const [failed, setFailed] = useState(false)
+  const guide = settings.soundEnabled ? sound : 'silent'
   const action = useAction()
-  const sequence = getPmrSequence(mode)
-  const safeIndex = Math.min(selectedIndex, sequence.length - 1)
-  const activeRegion = sequence[safeIndex]
-
-  // 60fps monotonic refs
-  const lastFrameRef = useRef<number | null>(null)
-  const stepElapsedRef = useRef(0)
-  const introElapsedRef = useRef(0)
-  const waveElapsedRef = useRef(0)
-  const totalSecRef = useRef(0)
-  const indexRef = useRef(safeIndex)
-  const modeRef = useRef<PmrMode>(mode)
-  const singleRef = useRef(singleOnly)
-  const returnToScanRef = useRef(returnToScan)
-  const soundEnabledRef = useRef(false)
-  const prevCueKeyRef = useRef<string | null>(null)
-
-  indexRef.current = safeIndex
-  modeRef.current = mode
-  singleRef.current = singleOnly
-  returnToScanRef.current = returnToScan
-  soundEnabledRef.current = sound && settings.soundEnabled
-
-  const isImmersiveStage = stage === 'intro' || stage === 'active' || stage === 'scan' || stage === 'wave'
-
+  const setImmersive = useAppStore((s) => s.setImmersive)
+  const stage = session?.stage
+  const immersive = !!stage && stage !== 'reflect'
+  const ref = useRef<HTMLDivElement>(null)
+  const items = getPmrSequence(mode)
+  const current = session?.index ?? index
+  const r = items[current]
+  const active = mode === 'active'
+  const scheduled = single ? 1 : items.length
+  const dispatch = useCallback((event: Parameters<typeof updatePmr>[1]) => {
+    setSession((s) => (s ? updatePmr(s, event) : s))
+  }, [])
+  const fallback = useCallback(() => {
+    setSound('tones')
+    setFailed(true)
+  }, [])
+  useGuide(panel ? null : session, guide, fallback)
   useEffect(() => {
-    setImmersive(isImmersiveStage)
-    window.scrollTo(0, 0)
+    setImmersive(immersive)
     return () => setImmersive(false)
-  }, [isImmersiveStage, stage, setImmersive])
-
-  // Opening 3 abdominal breaths (Bourne Ch. 4 Step 1)
+  }, [immersive, setImmersive])
   useEffect(() => {
-    if (stage !== 'intro' || paused) {
-      lastFrameRef.current = null
-      return
-    }
-    let raf = 0
-    const totalIntro = INTRO_BREATH_COUNT * INTRO_BREATH_SEC
-
-    const tick = (now: number) => {
-      if (lastFrameRef.current === null) lastFrameRef.current = now
-      const dt = Math.min(0.1, Math.max(0, (now - lastFrameRef.current) / 1000))
-      lastFrameRef.current = now
-      introElapsedRef.current += dt
-      totalSecRef.current += dt
-
-      if (introElapsedRef.current >= totalIntro) {
-        stepElapsedRef.current = 0
-        prevCueKeyRef.current = null
-        setStepElapsed(0)
-        setStage('active')
-        return
-      }
-
-      const breathIdx = Math.floor(introElapsedRef.current / INTRO_BREATH_SEC)
-      const inBreath = introElapsedRef.current % INTRO_BREATH_SEC
-      const bPhase = inBreath < 3 ? 'inhale' : 'exhale'
-      const cueKey = `intro:${breathIdx}:${bPhase}`
-      if (prevCueKeyRef.current !== cueKey) {
-        prevCueKeyRef.current = cueKey
-        playBreathCue(bPhase, soundEnabledRef.current)
-      }
-
-      setIntroElapsed(introElapsedRef.current)
-      raf = requestAnimationFrame(tick)
-    }
-
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [stage, paused])
-
-  // Active 16-group (or 12-group passive) muscle loop
+    window.scrollTo(0, 0)
+    if (ref.current?.parentElement) ref.current.parentElement.scrollTop = 0
+    if (stage) ref.current?.focus({ preventScroll: true })
+  }, [stage, saved])
+  const running = immersive && stage !== 'scan' && !session?.paused && !panel
   useEffect(() => {
-    if (stage !== 'active' || paused) {
-      lastFrameRef.current = null
-      return
-    }
-    let raf = 0
-
+    if (!running) return
+    let frame = 0
+    let last = performance.now()
     const tick = (now: number) => {
-      if (lastFrameRef.current === null) lastFrameRef.current = now
-      const dt = Math.min(0.1, Math.max(0, (now - lastFrameRef.current) / 1000))
-      lastFrameRef.current = now
-
-      stepElapsedRef.current += dt
-      totalSecRef.current += dt
-
-      const seq = getPmrSequence(modeRef.current)
-      const region = seq[Math.min(indexRef.current, seq.length - 1)]
-      const state = evaluatePmrStep(stepElapsedRef.current, region, modeRef.current)
-
-      if (state.completed) {
-        const finishedId = region.id
-        setCompletedIds(prev => {
-          const next = new Set(prev)
-          next.add(finishedId)
-          return next
-        })
-
-        if (returnToScanRef.current) {
-          returnToScanRef.current = false
-          setReturnToScan(false)
-          playSoftChime(soundEnabledRef.current)
-          setStage('scan')
-          return
-        }
-
-        if (singleRef.current) {
-          setTotalActiveSec(Math.round(totalSecRef.current))
-          playSoftChime(soundEnabledRef.current)
-          setStage('reflect')
-          return
-        }
-
-        if (indexRef.current >= seq.length - 1) {
-          playSoftChime(soundEnabledRef.current)
-          // Active PMR enters Bourne's residual tension body scan; Passive flows straight to head-to-toe wave
-          if (modeRef.current === 'active') {
-            setStage('scan')
-          } else {
-            waveElapsedRef.current = 0
-            setWaveElapsed(0)
-            setStage('wave')
-          }
-          return
-        }
-
-        const nextIdx = indexRef.current + 1
-        indexRef.current = nextIdx
-        stepElapsedRef.current = 0
-        prevCueKeyRef.current = null
-        setSelectedIndex(nextIdx)
-        setStepElapsed(0)
-        raf = requestAnimationFrame(tick)
-        return
+      const dt = (now - last) / 1000
+      if (dt >= 1 / 30) {
+        dispatch({ type: 'tick', dt: Math.min(dt, 0.25) })
+        last = now
       }
-
-      const cueKey = `active:${indexRef.current}:${state.phase}`
-      if (prevCueKeyRef.current !== cueKey) {
-        prevCueKeyRef.current = cueKey
-        if (state.phase === 'tense') playBreathCue('inhale', soundEnabledRef.current)
-        else if (state.phase === 'release') playBreathCue('exhale', soundEnabledRef.current)
-      }
-
-      setStepElapsed(stepElapsedRef.current)
-      raf = requestAnimationFrame(tick)
+      frame = requestAnimationFrame(tick)
     }
-
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [stage, paused])
-
-  // Closing 15s Head-to-Toe Relaxation Wave (Bourne Ch. 4 Step 18)
-  useEffect(() => {
-    if (stage !== 'wave' || paused) {
-      lastFrameRef.current = null
-      return
+    const pause = () => {
+      if (document.hidden) dispatch({ type: 'pause' })
     }
-    let raf = 0
-
-    const tick = (now: number) => {
-      if (lastFrameRef.current === null) lastFrameRef.current = now
-      const dt = Math.min(0.1, Math.max(0, (now - lastFrameRef.current) / 1000))
-      lastFrameRef.current = now
-
-      waveElapsedRef.current += dt
-      totalSecRef.current += dt
-
-      if (waveElapsedRef.current >= CLOSING_WAVE_SEC) {
-        setTotalActiveSec(Math.round(totalSecRef.current))
-        playSoftChime(soundEnabledRef.current)
-        setStage('reflect')
-        return
-      }
-
-      setWaveElapsed(waveElapsedRef.current)
-      raf = requestAnimationFrame(tick)
+    document.addEventListener('visibilitychange', pause)
+    frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', pause)
     }
+  }, [running, dispatch])
 
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [stage, paused])
-
-  function startFullSession() {
-    if (sound) enableAudio()
-    setSelectedIndex(0)
-    indexRef.current = 0
-    setSingleOnly(false)
-    singleRef.current = false
-    setReturnToScan(false)
-    returnToScanRef.current = false
-    setCompletedIds(new Set())
-    introElapsedRef.current = 0
-    stepElapsedRef.current = 0
-    waveElapsedRef.current = 0
-    totalSecRef.current = 0
-    prevCueKeyRef.current = null
-    setIntroElapsed(0)
-    setStepElapsed(0)
-    setWaveElapsed(0)
-    setPaused(false)
-    setStartedWall(Date.now())
-    setStage('intro')
+  function openPanel(value: 'sound' | 'region') {
+    if (running) dispatch({ type: 'pause' })
+    setPanel(value)
   }
-
-  function startSingleRegion(idx: number, backToScan = false) {
-    if (sound) enableAudio()
-    setSelectedIndex(idx)
-    indexRef.current = idx
-    setSingleOnly(!backToScan)
-    singleRef.current = !backToScan
-    setReturnToScan(backToScan)
-    returnToScanRef.current = backToScan
-    if (!backToScan) {
-      setCompletedIds(new Set())
-      totalSecRef.current = 0
-      setStartedWall(Date.now())
-    }
-    stepElapsedRef.current = 0
-    prevCueKeyRef.current = null
-    setStepElapsed(0)
-    setPaused(false)
-    setStage('active')
-  }
-
-  function jumpToRegionById(id: PmrRegionId) {
-    const idx = sequence.findIndex(r => r.id === id)
-    if (idx === -1) return
-    if (stage === 'scan') {
-      startSingleRegion(idx, true)
-      return
-    }
-    if (stage === 'active') {
-      indexRef.current = idx
-      stepElapsedRef.current = 0
-      prevCueKeyRef.current = null
-      setSelectedIndex(idx)
-      setStepElapsed(0)
-    } else {
-      setSelectedIndex(idx)
+  function changeGuide(value: Guide) {
+    if (value !== 'silent') enableAudio()
+    setFailed(false)
+    setSound(value)
+    try {
+      localStorage.setItem('pmr-guide', value)
+    } catch {
+      /* Preference is still kept for this session. */
     }
   }
-
-  function repeatCurrentRegion() {
-    stepElapsedRef.current = 0
-    prevCueKeyRef.current = null
-    setStepElapsed(0)
-    setPaused(false)
-  }
-
-  function skipCurrent() {
-    if (returnToScan) {
-      setReturnToScan(false)
-      returnToScanRef.current = false
-      setStage('scan')
-      return
-    }
-    if (singleOnly) {
-      setTotalActiveSec(Math.max(1, Math.round(totalSecRef.current)))
-      setStage('reflect')
-      return
-    }
-    if (safeIndex >= sequence.length - 1) {
-      if (mode === 'active') {
-        setStage('scan')
-      } else {
-        waveElapsedRef.current = 0
-        setWaveElapsed(0)
-        setStage('wave')
-      }
-      return
-    }
-    const nextIdx = safeIndex + 1
-    indexRef.current = nextIdx
-    stepElapsedRef.current = 0
-    prevCueKeyRef.current = null
-    setSelectedIndex(nextIdx)
-    setStepElapsed(0)
-  }
-
-  function finishEarly() {
-    setTotalActiveSec(Math.max(1, Math.round(totalSecRef.current)))
-    setStage('reflect')
-  }
-
-  function resetSession() {
-    setCompletedIds(new Set())
+  function reset() {
+    setSession(null)
     setBefore(undefined)
     setAfter(undefined)
-    setSelectedIndex(0)
-    setStage('ready')
+    setSaved(false)
   }
-
-  async function saveSession() {
-    const ok = await action.run(() =>
-      db.baselineSessions.add({
-        id: crypto.randomUUID(),
-        createdAt: startedWall || Date.now(),
-        type: 'pmr',
-        durationSec: Math.max(1, totalActiveSec),
-        preTension: before,
-        postTension: after,
-      }),
-    )
-    if (ok) setStage('done')
-  }
-
-  const toggleSound = () => {
-    const next = !sound
-    if (next) {
-      enableAudio()
-      playSoftChime(true)
+  async function save(s: PmrSession) {
+    const entry: BaselineSession = {
+      id: crypto.randomUUID(),
+      type: 'pmr',
+      createdAt: s.startedAt,
+      durationSec: Math.round(s.total),
+      preTension: before,
+      postTension: after,
+      pmr: {
+        mode,
+        region: single ? r.id : undefined,
+        completed: s.completed,
+        status: !s.completed.length ? 'attempt' : s.completed.length === scheduled ? 'complete' : 'partial',
+      },
     }
-    setSound(next)
+    if (await action.run(() => db.baselineSessions.add(entry))) setSaved(true)
   }
-
-  const cardSurface = 'bg-card/92 backdrop-blur-md text-ink'
-  const topBtn = darkAtmosphere
-    ? 'text-white/75 hover:bg-white/10 hover:text-white'
-    : 'text-muted hover:bg-sage-light hover:text-ink'
-  const topLabel = darkAtmosphere ? 'text-white/75' : 'text-muted'
-
-  // 1. Opening 3 abdominal breaths
-  if (stage === 'intro') {
-    const breathIdx = Math.min(INTRO_BREATH_COUNT - 1, Math.floor(introElapsed / INTRO_BREATH_SEC))
-    const inBreath = introElapsed % INTRO_BREATH_SEC
-    const isInhale = inBreath < 3
-    const bProgress = isInhale ? inBreath / 3 : (inBreath - 3) / 5
-    const bRemain = Math.max(1, Math.ceil(isInhale ? 3 - inBreath : 8 - inBreath))
-
-    return (
-      <div className="flex min-h-[calc(100dvh-5rem)] flex-col justify-between gap-4 pb-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={finishEarly}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-sm transition-colors ${topBtn}`}
-          >
-            <ArrowLeft size={16} />
-            退出
-          </button>
-          <span className={`text-xs font-medium ${topLabel}`}>
-            开场准备 · 第 {breathIdx + 1} / {INTRO_BREATH_COUNT} 口深呼吸
-          </span>
-          {settings.soundEnabled ? (
-            <button
-              type="button"
-              aria-pressed={sound}
-              aria-label={sound ? '关闭提示音' : '开启提示音'}
-              onClick={toggleSound}
-              className={`grid size-10 place-items-center rounded-xl transition-colors ${topBtn}`}
-            >
-              {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}
-            </button>
-          ) : (
-            <span className="size-10" />
-          )}
-        </div>
-
-        <Card className={`space-y-4 ${cardSurface}`}>
-          <BodyMap
-            activeId="stomach"
-            completedIds={completedIds}
-            phase={isInhale ? 'idle' : 'release'}
-            phaseProgress={bProgress}
-            interactive={false}
-            onSelect={() => {}}
-          />
-          <div className="space-y-2 text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-sage-light px-3.5 py-1 text-sm font-semibold text-sage">
-              {isInhale ? '腹式慢吸' : '缓缓长呼'}
-              <span className="tabular font-normal">{bRemain}s</span>
-            </span>
-            <p className="text-sm text-muted">
-              {isInhale ? '轻轻吸气至腹部，让身体安稳靠在支撑面上' : '随着呼气，让全身紧绷开始往外流走'}
-            </p>
-          </div>
-        </Card>
-
-        <Button
-          variant="ghost"
-          className={`w-full ${darkAtmosphere ? 'text-white/75 hover:bg-white/10 hover:text-white' : 'text-muted'}`}
-          onClick={() => {
-            stepElapsedRef.current = 0
-            prevCueKeyRef.current = null
-            setStepElapsed(0)
-            setStage('active')
+  const soundControl = <Sound guide={guide} failed={failed} change={changeGuide} failedPreview={fallback} />
+  const modal = panel && (
+    <ModalSheet
+      title={panel === 'region' ? '选择部位' : panel === 'rating' ? '记录紧绷度' : '声音引导'}
+      onClose={() => setPanel(null)}
+    >
+      {panel === 'region' ? (
+        <Regions
+          items={items}
+          current={current}
+          completed={session?.completed}
+          choose={(i) => {
+            if (session) dispatch({ type: 'select', index: i })
+            else {
+              setIndex(i)
+              ref.current?.querySelector('.pmr-config')?.scrollTo(0, 0)
+            }
+            setPanel(null)
           }}
-        >
-          跳过准备，直接开始
-        </Button>
-      </div>
-    )
-  }
+        />
+      ) : panel === 'rating' ? (
+        <div className="pmr-card pmr-review">
+          <Rating before value={before} set={setBefore} />
+          <Button onClick={() => setPanel(null)}>完成</Button>
+        </div>
+      ) : (
+        soundControl
+      )}
+    </ModalSheet>
+  )
 
-  // 2. Active muscle group loop
-  if (stage === 'active') {
-    const stepState = evaluatePmrStep(stepElapsed, activeRegion, mode)
-    const remainingWholeSec = Math.max(1, Math.ceil(stepState.remainingSec))
-    const isTense = mode === 'active' && stepState.phase === 'tense'
-    const fillPct = isTense ? stepState.phaseProgress * 100 : (1 - stepState.phaseProgress) * 100
-
+  if (!session) {
+    const duration = single
+      ? (active ? r.tenseSec + r.releaseSec : PASSIVE_STEP_SEC) + PREP_SEC + ' 秒'
+      : '约 ' + Math.round((totalPmrDurationSec(mode) + PREP_SEC) / 60) + ' 分钟'
     return (
-      <div className="flex min-h-[calc(100dvh-5rem)] flex-col justify-between gap-4 pb-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={finishEarly}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-sm transition-colors ${topBtn}`}
-          >
-            <ArrowLeft size={16} />
-            结束
-          </button>
-
-          <span className={`text-xs font-medium ${topLabel}`}>
-            {returnToScan
-              ? `补练 · ${activeRegion.region}`
-              : singleOnly
-                ? activeRegion.region
-                : `${safeIndex + 1} / ${sequence.length} · ${activeRegion.region}`}
-          </span>
-
-          {settings.soundEnabled ? (
-            <button
-              type="button"
-              aria-pressed={sound}
-              aria-label={sound ? '关闭提示音' : '开启提示音'}
-              onClick={toggleSound}
-              className={`grid size-10 place-items-center rounded-xl transition-colors ${topBtn}`}
-            >
-              {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}
+      <div ref={ref} className="pmr pmr-card pmr-ready">
+        <div className="pmr-config">
+          <div className="pmr-toggle" role="group" aria-label="练习范围">
+            <button aria-pressed={!single} onClick={() => setSingle(false)}>
+              全身练习
             </button>
-          ) : (
-            <span className="size-10" />
-          )}
-        </div>
-
-        <Card className={`space-y-4 ${cardSurface}`}>
-          {mode === 'active' ? (
-            <div className="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] items-center gap-3">
-              <BodyMap
-                activeId={activeRegion.id}
-                completedIds={completedIds}
-                phase={stepState.phase}
-                phaseProgress={stepState.phaseProgress}
-                compact
-                interactive
-                onSelect={jumpToRegionById}
-              />
-
-              <div className="flex flex-col items-center space-y-3 text-center">
-                <MuscleActionDemo
-                  regionId={activeRegion.id}
-                  phase={paused ? 'release' : stepState.phase}
-                  phaseProgress={paused ? 1 : stepState.phaseProgress}
-                />
-
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-sm font-semibold transition-colors ${
-                    isTense ? 'bg-earth-light text-[#8b572a]' : 'bg-sage-light text-sage'
-                  }`}
-                >
-                  {paused ? '已暂停' : isTense ? activeRegion.id === 'chest' ? '自然呼吸' : '轻轻收紧' : '松开'}
-                  <span className="tabular font-normal">{remainingWholeSec}s</span>
-                </span>
-
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
-                  <div
-                    className={`h-full rounded-full ${isTense ? 'bg-[#c98850]' : 'bg-sage'}`}
-                    style={{ width: `${Math.min(100, Math.max(0, fillPct))}%` }}
-                  />
-                </div>
-
-                <p aria-live="polite" className="text-sm text-ink">
-                  {paused ? '松开肌肉，自然呼吸' : isTense ? activeRegion.cue : activeRegion.releaseCue}
-                </p>
-
-                {isTense && activeRegion.caution && (
-                  <p className="text-[11px] leading-4 text-[#8b572a]">{activeRegion.caution}</p>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              <BodyMap
-                activeId={activeRegion.id}
-                completedIds={completedIds}
-                phase={stepState.phase}
-                phaseProgress={stepState.phaseProgress}
-                interactive
-                onSelect={jumpToRegionById}
-              />
-
-              <div className="space-y-2 text-center">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-sage-light px-3.5 py-1 text-sm font-semibold text-sage">
-                  感受放松
-                  <span className="tabular font-normal">{remainingWholeSec}s</span>
-                </span>
-                <p className="text-sm font-medium text-ink">{activeRegion.passiveCue}</p>
-                <div className="mx-auto h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-canvas">
-                  <div
-                    className="h-full rounded-full bg-sage"
-                    style={{ width: `${Math.min(100, Math.max(0, fillPct))}%` }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          {!singleOnly && !returnToScan && (
-            <div className="flex flex-wrap items-center justify-center gap-1 pt-1" aria-label="全身进度">
-              {sequence.map((item, idx) => {
-                const done = completedIds.has(item.id)
-                const current = idx === safeIndex
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-label={item.region}
-                    onClick={() => jumpToRegionById(item.id)}
-                    className={`h-2 rounded-full transition-all ${
-                      current ? 'w-5 bg-sage' : done ? 'w-2 bg-[#92b4a4]' : 'w-1.5 bg-line'
-                    }`}
-                  />
-                )
-              })}
-            </div>
-          )}
-        </Card>
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button
-            variant="secondary"
-            className={`flex-1 ${darkAtmosphere ? 'border-white/15 bg-white/12 text-white hover:bg-white/20' : ''}`}
-            onClick={() => setPaused(p => !p)}
-          >
-            {paused ? (
-              <>
-                <Play size={16} />
-                继续
-              </>
-            ) : (
-              <>
-                <Pause size={16} />
-                暂停
-              </>
-            )}
-          </Button>
-          {mode === 'active' && (
-            <Button
-              variant="ghost"
-              className={darkAtmosphere ? 'text-white/80 hover:bg-white/10 hover:text-white' : ''}
-              onClick={repeatCurrentRegion}
-              title={activeRegion.suggestRepeat ? '再练一次这个部位' : '再练一轮'}
-            >
-              <RefreshCw size={15} />
-              再练一轮
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            className={darkAtmosphere ? 'text-white/80 hover:bg-white/10 hover:text-white' : ''}
-            onClick={skipCurrent}
-          >
-            <SkipForward size={16} />
-            {returnToScan ? '回扫描' : '跳过'}
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
-  // 3. Residual tension body scan (Bourne Ch. 4 Step 17)
-  if (stage === 'scan') {
-    return (
-      <div className="flex min-h-[calc(100dvh-5rem)] flex-col justify-between gap-4 pb-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={finishEarly}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-sm transition-colors ${topBtn}`}
-          >
-            <ArrowLeft size={16} />
-            结束
-          </button>
-          <span className={`text-xs font-medium ${topLabel}`}>全身残留紧绷扫描</span>
-          <span className="size-10" />
-        </div>
-
-        <Card className={`space-y-4 ${cardSurface}`}>
-          <BodyMap
-            activeId={null}
-            completedIds={completedIds}
-            phase="idle"
-            phaseProgress={0}
-            interactive
-            onSelect={jumpToRegionById}
-          />
-          <div className="space-y-1.5 text-center">
-            <h2 className="text-base font-semibold">静心扫描一遍全身</h2>
-            <p className="text-xs leading-5 text-muted">
-              若某个部位还有残留紧绷，点选人像或下方标签立刻加练一轮；如果都已放松，进入最后一步。
-            </p>
+            <button aria-pressed={single} onClick={() => setSingle(true)}>
+              指定部位
+            </button>
           </div>
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {PMR_SEQUENCE.map((item, idx) => (
+          {single ? (
+            <div>
+              <button className="pmr-picker" onClick={() => setPanel('region')}>
+                {r.region}
+                <ChevronDown size={18} />
+              </button>
+              {active ? (
+                <Demo region={r} progress={0} preview />
+              ) : (
+                <PmrFigure className="mx-auto h-36" region={r.id} back={backView(r)} />
+              )}
+              <p className="pmr-note">{active ? instruction(r) : r.passiveCue}</p>
+              {active && r.caution && <p className="pmr-caution">{r.caution}</p>}
+            </div>
+          ) : (
+            <div className="pmr-overview">
+              <div className="pmr-pair">
+                <PmrFigure className="h-full" />
+                <PmrFigure back className="h-full" />
+              </div>
+              <div>
+                <h2>{active ? '收紧，再松开' : '从脚尖到头顶'}</h2>
+                <p>
+                  {active
+                    ? '依次感受 16 组肌肉从用力到放松的变化。'
+                    : '依次感受 12 个部位的重量和触感，全程不用力。'}
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="pmr-options" role="group" aria-label="肌肉放松模式">
+            {(['active', 'passive'] as const).map((m) => (
               <button
-                key={item.id}
-                type="button"
-                onClick={() => startSingleRegion(idx, true)}
-                className="rounded-full bg-canvas px-2.5 py-1 text-xs text-muted hover:bg-sage-light hover:text-sage"
+                key={m}
+                aria-pressed={mode === m}
+                onClick={() => {
+                  if (m !== mode) {
+                    setIndex(
+                      Math.max(
+                        0,
+                        getPmrSequence(m).findIndex((item) => item.id === r.id),
+                      ),
+                    )
+                    setMode(m)
+                  }
+                }}
               >
-                {item.region}
+                {m === 'active' ? '主动收放' : '被动放松'}
+                <small>
+                  {m === 'active'
+                    ? single
+                      ? title(r) + ' 12 秒 · 松开 18 秒'
+                      : '轻轻用力，再松开'
+                    : '只需感受，不用力'}
+                </small>
               </button>
             ))}
           </div>
-        </Card>
-
+          {settings.soundEnabled && <div className="pmr-wide-sound">{soundControl}</div>}
+          <p className="pmr-note">坐稳或躺好，自然呼吸。跳过疼痛或受伤的部位。</p>
+          <div className="pmr-preferences">
+            {settings.soundEnabled && (
+              <button className="pmr-compact-sound" onClick={() => setPanel('sound')}>
+                <Volume2 size={16} />
+                {guides[guide]}
+              </button>
+            )}
+            <button onClick={() => setPanel('rating')}>
+              练习前紧绷度{before === undefined ? '（选填）' : ' · ' + before}
+              <ChevronDown size={14} />
+            </button>
+          </div>
+        </div>
         <Button
           className="w-full"
           onClick={() => {
-            waveElapsedRef.current = 0
-            setWaveElapsed(0)
-            setPaused(false)
-            setStage('wave')
+            if (guide !== 'silent') enableAudio()
+            setSession(startPmr(mode, single, index))
           }}
         >
-          进入全身放松波（15s）
+          <Play size={16} fill="currentColor" />
+          开始{single ? '单练' : '全身练习'} · {duration}
         </Button>
+        {modal}
       </div>
     )
   }
 
-  // 4. Closing Head-to-Toe Relaxation Wave (Bourne Ch. 4 Step 18)
-  if (stage === 'wave') {
-    const waveProgress = Math.min(1, waveElapsed / CLOSING_WAVE_SEC)
-    const waveRemain = Math.max(1, Math.ceil(CLOSING_WAVE_SEC - waveElapsed))
-
+  const s = session
+  if (s.stage === 'reflect') {
+    const count = s.completed.length
     return (
-      <div className="flex min-h-[calc(100dvh-5rem)] flex-col justify-between gap-4 pb-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={finishEarly}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-sm transition-colors ${topBtn}`}
-          >
-            <ArrowLeft size={16} />
-            完成
-          </button>
-          <span className={`text-xs font-medium ${topLabel}`}>全身放松波 · {waveRemain}s</span>
-          <span className="size-10" />
-        </div>
-
-        <Card className={`space-y-4 ${cardSurface}`}>
-          <BodyMap
-            activeId={null}
-            completedIds={completedIds}
-            phase="wave"
-            phaseProgress={waveProgress}
-            waveProgress={waveProgress}
-            interactive={false}
-            onSelect={() => {}}
-          />
-          <div className="space-y-1.5 text-center">
-            <h2 className="text-base font-semibold text-sage">从头顶流向脚尖</h2>
-            <p className="text-xs leading-5 text-muted">
-              想象一股温柔的放松浪潮，从头顶缓缓漫过每一处肌群，一直流向脚尖。
-            </p>
-          </div>
-        </Card>
-
-        <Button
-          variant="ghost"
-          className={`w-full ${darkAtmosphere ? 'text-white/75 hover:bg-white/10 hover:text-white' : 'text-muted'}`}
-          onClick={finishEarly}
-        >
-          结束并记录
-        </Button>
-      </div>
-    )
-  }
-
-  // 5. Reflect & Save
-  if (stage === 'reflect') {
-    return (
-      <Card className={`space-y-5 ${cardSurface}`}>
-        <div className="space-y-1 text-center">
-          <h2 className="text-lg font-semibold">练习结束</h2>
-          <p className="text-xs text-muted">
-            完成 {completedIds.size} 组肌群 · 用时 {clock(totalActiveSec)}
+      <div ref={ref} tabIndex={-1} className="pmr pmr-card pmr-review">
+        {saved && <Check className="mx-auto text-sage" />}
+        <h2>
+          {saved ? (count ? '已保存练习记录' : '已保存本次尝试') : count ? '练习回顾' : '本次还没有练完一组'}
+        </h2>
+        <p>
+          {active ? '主动收放' : '被动放松'} · {single ? '单练' + r.region : '全身练习'}
+        </p>
+        <p className="pmr-result">
+          {clock(Math.round(s.total))}　完成 {count} / {scheduled} 组
+        </p>
+        {count > 0 && !single && (
+          <p className="pmr-note">
+            {items
+              .filter((item) => s.completed.includes(item.id))
+              .map((item) => item.region)
+              .join('、')}
           </p>
-        </div>
-
-        <BodyMap
-          activeId={null}
-          completedIds={completedIds}
-          phase="idle"
-          phaseProgress={0}
-          interactive={false}
-          onSelect={() => {}}
-        />
-
-        <TapScale label="现在的紧绷度（选填）" value={after} onChange={v => setAfter(v === after ? undefined : v)} />
-
-        <div className="flex gap-2">
-          <Button className="flex-1" disabled={action.busy} onClick={() => void saveSession()}>
-            保存记录
-          </Button>
-          <Button variant="ghost" disabled={action.busy} onClick={resetSession}>
-            不保存
-          </Button>
-        </div>
-        <Feedback message={action.error} />
-      </Card>
+        )}
+        {!count && <p className="pmr-note">尝试记录不会计入练习次数。</p>}
+        {!saved && count > 0 && <Rating value={after} set={setAfter} />}
+        {before !== undefined && after !== undefined && (
+          <p>
+            紧绷度　练习前 {before} → 练习后 {after}
+          </p>
+        )}
+        {saved ? (
+          <Button onClick={reset}>返回肌肉放松</Button>
+        ) : (
+          <>
+            {s.previous && (
+              <button
+                className="pmr-text"
+                disabled={action.busy}
+                onClick={() => {
+                  setAfter(undefined)
+                  dispatch({ type: 'return' })
+                }}
+              >
+                返回练习
+              </button>
+            )}
+            <Button disabled={action.busy} onClick={() => void save(s)}>
+              {count ? '保存记录' : '仅保存为尝试'}
+            </Button>
+            <button className="pmr-text" disabled={action.busy} onClick={reset}>
+              不保存并退出
+            </button>
+            <Feedback message={action.error} />
+          </>
+        )}
+      </div>
     )
   }
-
-  // 6. Done
-  if (stage === 'done') {
-    return (
-      <Card className={`space-y-4 text-center ${cardSurface}`}>
-        <div className="mx-auto grid size-12 place-items-center rounded-full bg-sage-light text-sage">
-          <Check size={22} />
-        </div>
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold">已保存本次渐进放松</h2>
-
-        </div>
-        <Button
-          variant="secondary"
-          className="w-full"
-          onClick={resetSession}
-        >
-          <RotateCcw size={15} />
-          返回全身视图
-        </Button>
-      </Card>
-    )
+  const step = evaluatePmrStep(s.elapsed, r, mode)
+  const intro = s.stage === 'intro'
+  const wave = s.stage === 'wave'
+  const prepare = s.stage === 'prepare'
+  const scan = s.stage === 'scan'
+  const resting = s.paused || s.countdown > 0 || !!panel
+  const tense = s.stage === 'active' && step.phase === 'tense' && !resting
+  const breath = s.elapsed % INTRO_BREATH_SEC
+  const inhale = breath < 3
+  const progress = intro
+    ? inhale
+      ? breath / 3
+      : 1 - (breath - 3) / 5
+    : wave
+      ? s.elapsed / CLOSING_WAVE_SEC
+      : prepare
+        ? s.elapsed / PREP_SEC
+        : step.phaseProgress
+  const remaining = intro
+    ? (inhale ? 3 : INTRO_BREATH_SEC) - breath
+    : wave
+      ? CLOSING_WAVE_SEC - s.elapsed
+      : prepare
+        ? PREP_SEC - s.elapsed
+        : step.remainingSec
+  const heading =
+    s.paused || panel
+      ? '已暂停'
+      : s.countdown
+        ? '准备继续'
+        : intro
+          ? inhale
+            ? '慢慢吸气'
+            : '缓缓呼气'
+          : wave
+            ? '全身放松波'
+            : prepare
+              ? '准备'
+              : !active
+                ? '感受放松'
+                : tense
+                  ? title(r)
+                  : '松开'
+  const cue = resting
+    ? '松开肌肉，保持自然呼吸'
+    : intro
+      ? '让腹部随呼吸自然起伏'
+      : wave
+        ? '想象一股放松的暖流从头顶缓缓流向脚尖'
+        : !active
+          ? r.passiveCue
+          : prepare || tense
+            ? instruction(r)
+            : r.releaseCue
+  const next =
+    !single && !s.extra && s.stage === 'active' && step.phase === 'release' && remaining <= PREP_SEC
+      ? items[current + 1]
+      : undefined
+  const label = intro
+    ? '开场呼吸 · ' + (1 + Math.floor(s.elapsed / INTRO_BREATH_SEC)) + ' / 3'
+    : wave
+      ? '收尾'
+      : scan
+        ? '全身扫描'
+        : s.extra
+          ? '补练'
+          : single
+            ? '单练'
+            : current + 1 + ' / ' + items.length + ' 组'
+  let motion = 0
+  if (tense) {
+    motion = r.id === 'chest' ? 0.5 - 0.5 * Math.cos(progress * Math.PI * 4) : Math.min(1, progress / 0.18)
+  } else if (!resting && r.id !== 'chest') {
+    motion = Math.max(0, 1 - progress / 0.04)
   }
-
-  // Ready state
-  const estMin = Math.round(totalPmrDurationSec(mode) / 60)
-
   return (
-    <Card className={`space-y-4 ${cardSurface}`}>
-      <Subnav
-        label="放松方式"
-        items={[
-          ['active', '主动收放 · 16组'],
-          ['passive', '被动放松 · 脚到头'],
-        ]}
-        selected={mode}
-        onChange={v => {
-          setMode(v as PmrMode)
-          setSelectedIndex(0)
-        }}
-      />
-
-      {mode === 'active' ? (
-        <div className="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] items-center gap-3">
-          <BodyMap
-            activeId={activeRegion.id}
-            completedIds={completedIds}
-            phase="idle"
-            phaseProgress={0}
-            compact
-            interactive
-            onSelect={jumpToRegionById}
-          />
-          <div className="flex flex-col items-center space-y-2.5 text-center">
-            <MuscleActionDemo regionId={activeRegion.id} phase="idle" />
-            <p className="text-sm font-semibold text-ink">
-              {safeIndex + 1} / {sequence.length} · {activeRegion.region}
-              {activeRegion.suggestRepeat && (
-                <span className="ml-1 inline-block rounded-full bg-earth-light px-1.5 py-0.5 text-[10px] font-medium text-[#8b572a]">
-                  可两轮
-                </span>
-              )}
-            </p>
-            <p className="tabular whitespace-nowrap text-xs text-muted">
-              收紧 {activeRegion.tenseSec}s · 松开 {activeRegion.releaseSec}s
-            </p>
-          </div>
+    <div className="pmr pmr-session" ref={ref} tabIndex={-1}>
+      <div className="pmr-header">
+        <button onClick={() => dispatch({ type: 'finish' })}>结束练习</button>
+        <span>{label}</span>
+        {settings.soundEnabled ? (
+          <button onClick={() => openPanel('sound')} aria-label="声音引导">
+            <Volume2 size={15} />
+            {guides[guide]}
+          </button>
+        ) : (
+          <span />
+        )}
+      </div>
+      {failed && (
+        <p className="pmr-note" role="status">
+          语音不可用，已切换到提示音
+        </p>
+      )}
+      {scan ? (
+        <div className="pmr-card pmr-review">
+          <h2>哪里还感到紧绷？</h2>
+          <p>选择部位补练一组，或直接进入收尾。</p>
+          <Regions items={items} completed={s.completed} choose={(i) => dispatch({ type: 'select', index: i })} />
+          <Button onClick={() => dispatch({ type: 'wave' })}>进入全身放松波 · 15 秒</Button>
         </div>
       ) : (
         <>
-          <BodyMap
-            activeId={activeRegion.id}
-            completedIds={completedIds}
-            phase="idle"
-            phaseProgress={0}
-            interactive
-            onSelect={jumpToRegionById}
-          />
-          <div className="rounded-2xl bg-canvas px-4 py-3 text-center">
-            <p className="text-sm font-semibold text-ink">
-              {safeIndex + 1} / {sequence.length} · {activeRegion.region}
-            </p>
-            <p className="mt-1 text-xs leading-5 text-muted">{activeRegion.passiveCue}</p>
+          <div className="pmr-card pmr-practice">
+            {!intro && !wave && <h2>{r.region}</h2>}
+            {intro || wave || !active ? (
+              <div className="pmr-body">
+                <PmrFigure
+                  className="h-full"
+                  region={intro ? 'stomach' : wave ? undefined : r.id}
+                  back={!intro && !wave && backView(r)}
+                  wave={wave && !reduceMotion() ? progress : undefined}
+                />
+              </div>
+            ) : (
+              <Demo region={r} progress={motion} preview={prepare && !resting} tense={tense} />
+            )}
+            <div className="pmr-phase" data-tense={tense}>
+              {heading}
+              <span className="tabular">{seconds(s.countdown || remaining)} 秒</span>
+            </div>
+            <div className="pmr-track" aria-hidden="true">
+              <div
+                style={{
+                  width: (s.countdown ? 1 - s.countdown / 3 : progress) * 100 + '%',
+                  background: tense ? '#b56d33' : undefined,
+                }}
+              />
+            </div>
+            <div aria-live="polite" aria-atomic="true" className="pmr-cue">
+              <span className="sr-only">
+                {!intro && !wave ? r.region : ''} {heading}
+              </span>
+              {cue}
+              {!resting && active && (prepare || tense) && r.caution && <p className="pmr-caution">{r.caution}</p>}
+              {next && !resting && (
+                <p className="pmr-note">
+                  下一组 · {next.region}
+                  {active && next.caution ? '　' + next.caution : ''}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="pmr-controls">
+            <Button onClick={() => dispatch({ type: s.paused ? 'resume' : 'pause' })}>
+              {s.paused ? <Play size={17} /> : <Pause size={17} />}
+              {s.paused ? '继续' : '暂停'}
+            </Button>
+            {s.stage === 'active' && (
+              <button onClick={() => dispatch({ type: 'repeat' })}>
+                <RotateCcw size={15} />
+                重练本组
+              </button>
+            )}
+            <button onClick={() => dispatch({ type: 'skip' })}>
+              <SkipForward size={15} />
+              {intro ? '跳过呼吸' : wave ? '进入回顾' : prepare ? '立即开始' : s.extra ? '回扫描' : '跳过'}
+            </button>
+            {!single && !s.extra && !intro && !wave && (
+              <button className="pmr-jump" onClick={() => openPanel('region')}>
+                选择部位
+                <ChevronDown size={15} />
+              </button>
+            )}
           </div>
         </>
       )}
-
-      <div className="flex flex-wrap justify-center gap-1.5">
-        {sequence.map((item, idx) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={idx === safeIndex}
-            onClick={() => setSelectedIndex(idx)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-              idx === safeIndex ? 'bg-sage-light text-sage' : 'bg-canvas text-muted hover:text-ink'
-            }`}
-          >
-            {item.region}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex gap-2">
-        <Button className="flex-1" onClick={startFullSession}>
-          全身练习 · {estMin} 分钟
-        </Button>
-        <Button variant="secondary" onClick={() => startSingleRegion(safeIndex, false)}>
-          单练{activeRegion.region}
-        </Button>
-      </div>
-
-      <details className="rounded-xl border border-line px-3 py-2 text-xs text-muted">
-        <summary className="font-medium text-ink">练习准备</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-4 leading-5">
-          <li>坐稳或躺下，让头和背部有支撑。</li>
-          <li>保持自然呼吸，轻轻用力。跳过疼痛或受伤的部位。</li>
-        </ul>
-      </details>
-
-      <div className="space-y-3 border-t border-line pt-3">
-        <TapScale label="当前紧绷度（选填）" value={before} onChange={v => setBefore(v === before ? undefined : v)} />
-        {settings.soundEnabled && (
-          <label className="flex items-center gap-2 text-xs text-muted">
-            <input
-              type="checkbox"
-              className="size-4 accent-sage"
-              checked={sound}
-              onChange={e => setSound(e.target.checked)}
-            />
-            切换动作时播放提示音
-          </label>
-        )}
-      </div>
-    </Card>
+      {modal}
+    </div>
   )
 }

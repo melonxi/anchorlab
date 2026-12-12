@@ -1,5 +1,24 @@
-import { COGNITIVE_DISTORTIONS, INNER_VOICES } from './catalogs'
-import { OUTCOME_LABEL, type EvidenceData } from './types'
+import { COGNITIVE_DISTORTIONS, INNER_VOICES, PMR_SEQUENCE } from './catalogs'
+import { OUTCOME_LABEL, type BaselineSession, type EvidenceData } from './types'
+
+function countsAsPractice(x: BaselineSession) {
+  return x.pmr?.status !== 'attempt'
+}
+
+function baselineLabel(x: BaselineSession) {
+  if (x.type === 'grounding') return '感官着陆 · 留意了 ' + x.sensesNoticed + ' 种感官'
+  if (x.type !== 'pmr') return '完成一次日常放松'
+  const p = x.pmr
+  const parts = [p ? (p.mode === 'active' ? '主动收放' : '被动放松') : '渐进式肌肉放松']
+  if (p) {
+    if (p.region) parts.push('单练' + PMR_SEQUENCE.find(r => r.id === p.region)?.region)
+    if (p.status === 'attempt') parts.push('尝试记录')
+    else parts.push('完成 ' + p.completed.length + (p.region ? ' 组' : p.mode === 'active' ? ' / 16 组' : ' / 12 组'))
+  }
+  parts.push(Math.floor(x.durationSec / 60) + ' 分 ' + x.durationSec % 60 + ' 秒')
+  if (x.preTension !== undefined && x.postTension !== undefined) parts.push('紧绷度 ' + x.preTension + ' → ' + x.postTension)
+  return parts.join(' · ')
+}
 
 export const EMPTY_EVIDENCE: EvidenceData = {
   waveSessions: [],
@@ -69,7 +88,7 @@ export function computeEvidenceSummary(data: EvidenceData, now = Date.now()) {
   const weekStart = startOfWeekMs(now)
   const weeklyRelaxationCount =
     data.waveSessions.filter(x => x.createdAt >= weekStart).length +
-    data.baselineSessions.filter(x => x.createdAt >= weekStart).length
+    data.baselineSessions.filter(x => countsAsPractice(x) && x.createdAt >= weekStart).length
   const weeklyExposureCount = data.exposureTrials.filter(x => x.createdAt >= weekStart).length
   const weeklyThoughtCount = data.thoughtRecords.filter(x => x.createdAt >= weekStart).length
 
@@ -83,7 +102,7 @@ export function computeEvidenceSummary(data: EvidenceData, now = Date.now()) {
     ...data.baselineSessions.map(x => ({
       id: `base-${x.id}`,
       date: x.createdAt,
-      text: x.type === 'pmr' ? '完成一次渐进式肌肉放松' : '完成一次日常放松',
+      text: baselineLabel(x),
       type: '放松',
     })),
     ...data.exposureTrials.map(x => ({
@@ -130,7 +149,7 @@ export function computeEvidenceSummary(data: EvidenceData, now = Date.now()) {
       : null,
     pairedCount: paired.length,
     wavesRiddenCount: data.waveSessions.length,
-    relaxationCount: data.waveSessions.length + data.baselineSessions.length,
+    relaxationCount: data.waveSessions.length + data.baselineSessions.filter(countsAsPractice).length,
     avgWaveDurationMin: average(data.waveSessions.map(x => x.durationSec / 60)),
     avgWaveDrop: average(ratedWaveDrops),
     topDistortions,
@@ -163,12 +182,13 @@ export function generateTherapistReportMarkdown(data: EvidenceData, s = computeE
       `记录范围：${range}`,
       '记录来源：个人填写',
       '## 本周练习节奏',
-      `- 放松练习（呼吸 / 渐进放松）${s.weeklyRelaxationCount} 次 · 暴露练习 ${s.weeklyExposureCount} 次 · 思维记录 ${s.weeklyThoughtCount} 次。`,
+      `- 放松练习（呼吸 / 渐进放松 / 感官着陆）${s.weeklyRelaxationCount} 次 · 暴露练习 ${s.weeklyExposureCount} 次 · 思维记录 ${s.weeklyThoughtCount} 次。`,
       '## 预测与观察结果',
       `- 共记录 ${s.totalPredictions} 条预测：未发生 ${s.catastropheDidNotHappenCount}，比预期轻 ${s.milderCount}，确实发生 ${s.happenedCopedCount}，还不能判断 ${s.unclearCount}。`,
       `- 同一组有明确结果的暴露实验（${s.pairedCount} 次）：平均预测概率 ${formatNumber(s.pairedPredictedProbability)}%；按预期程度发生比例 ${formatNumber(s.pairedOccurrenceRate)}%。`,
-      '## 呼吸与渐进放松',
-      `- 呼吸练习 ${s.wavesRiddenCount} 次（平均时长 ${formatNumber(s.avgWaveDurationMin)} 分钟）；渐进式肌肉放松 ${data.baselineSessions.length} 次。练习时长不是症状消退时间。`,
+      '## 呼吸与放松',
+      `- 呼吸练习 ${s.wavesRiddenCount} 次（平均时长 ${formatNumber(s.avgWaveDurationMin)} 分钟）；渐进式肌肉放松 ${data.baselineSessions.filter(x => x.type === 'pmr' && countsAsPractice(x)).length} 次；感官着陆 ${data.baselineSessions.filter(x => x.type === 'grounding').length} 次。练习时长不是症状消退时间。`,
+      ...data.baselineSessions.filter(x => x.type === 'pmr' || x.type === 'grounding').sort((a, b) => b.createdAt - a.createdAt).slice(0, 5).map(x => '- ' + formatDate(x.createdAt) + ' · ' + baselineLabel(x)),
       '## 暴露阶梯与小步验证',
       ...data.exposureLadders.map(
         x => `- ${x.title}：${x.steps.filter(y => y.completedCount > 0).length}/${x.steps.length} 个步骤曾尝试。`,
