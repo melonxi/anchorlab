@@ -1,3 +1,4 @@
+import type { Direction, DailyStep, Reflection } from './forward'
 export interface WaveSample {
   offsetSec: number
   level: number
@@ -22,6 +23,7 @@ export interface WaveSession {
 }
 
 export interface CopingCard {
+  sourceId?: string
   id: string
   text: string
   createdAt: number
@@ -37,12 +39,13 @@ export interface WorryItem {
 }
 
 export interface ThoughtRecord {
+  worryId?: string
   id: string
   createdAt: number
   situation: string
   thought: string
-  beliefBefore: number
-  anxietyBefore: number
+  beliefBefore?: number
+  anxietyBefore?: number
   distortionIds: string[]
   innerVoice?: InnerVoiceId
   evidenceFor: string
@@ -51,8 +54,8 @@ export interface ThoughtRecord {
   realisticProbability?: number
   copingPlan?: string
   balancedThought: string
-  beliefAfter: number
-  anxietyAfter: number
+  beliefAfter?: number
+  anxietyAfter?: number
 }
 
 export interface ExposureStep {
@@ -64,6 +67,7 @@ export interface ExposureStep {
 }
 
 export interface ExposureLadder {
+  directionId?: string
   id: string
   createdAt: number
   title: string
@@ -72,6 +76,10 @@ export interface ExposureLadder {
 }
 
 export interface ExposureTrial {
+  originalTask?: string
+  direction?: string
+  directionId?: string
+  dayId?: string
   id: string
   createdAt: number
   kind: 'exposure' | 'behavioral_experiment'
@@ -137,6 +145,9 @@ export interface AppSettings {
 }
 
 export interface EvidenceData {
+  directions: Direction[]
+  dailySteps: DailyStep[]
+  reflections: Reflection[]
   waveSessions: WaveSession[]
   worries: WorryItem[]
   thoughtRecords: ThoughtRecord[]

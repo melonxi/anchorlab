@@ -1,3 +1,6 @@
+import { PocketNote } from '../anchor/CopingCards'
+import type { DailyStep, Direction } from '../../domain/forward'
+import { todayKey } from '../../domain/evidence'
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowUpRight, Feather, PauseCircle, Pencil, Plus, RotateCcw, Trash2, Wind } from 'lucide-react'
@@ -22,6 +25,7 @@ import {
   Card,
   Feedback,
   Field,
+  ModalSheet,
   OutcomePicker,
   ProbabilitySlider,
   TapScale,
@@ -48,16 +52,18 @@ async function editSteps(id: string, update: (steps: ExposureStep[]) => Exposure
 }
 
 async function removeTrial(trial: ExposureTrial) {
-  await db.transaction('rw', db.exposureTrials, db.exposureLadders, async () => {
+  await db.transaction('rw', db.exposureTrials, db.exposureLadders, db.dailySteps, async () => {
     if (!(await db.exposureTrials.get(trial.id))) return
     await db.exposureTrials.delete(trial.id)
+    await db.dailySteps.filter(step => step.resultId === trial.id).delete()
     if (!trial.ladderId || !trial.stepId) return
     const ladder = await db.exposureLadders.get(trial.ladderId)
-    if (ladder) await db.exposureLadders.update(ladder.id, {
-      steps: ladder.steps.map(step => step.id === trial.stepId
-        ? { ...step, completedCount: Math.max(0, step.completedCount - 1) }
-        : step),
-    })
+    if (ladder)
+      await db.exposureLadders.update(ladder.id, {
+        steps: ladder.steps.map(step =>
+          step.id === trial.stepId ? { ...step, completedCount: Math.max(0, step.completedCount - 1) } : step,
+        ),
+      })
   })
 }
 
@@ -65,18 +71,30 @@ export function ExposureSection({
   ladders,
   behaviors,
   trials,
+  daily,
+  direction,
+  onPin,
+  onHome,
 }: {
+  daily?: DailyStep
+  direction?: Direction
+  onPin: (ladder: ExposureLadder, step: ExposureStep) => Promise<void>
+  onHome: () => void
   ladders: ExposureLadder[]
   behaviors: SafetyBehaviorItem[]
   trials: ExposureTrial[]
 }) {
-  const [target, setTarget] = useState<Target | null>(null)
+  const [target, setTarget] = useState<Target | null>(() => {
+    const ladder = ladders.find(l => l.id === daily?.ladderId && !l.guided)
+    const step = ladder?.steps.find(s => s.id === daily?.stepId)
+    return ladder && step ? { ladder, step } : null
+  })
   const [title, setTitle] = useState('')
   const [custom, setCustom] = useState(false)
   const [deletingTrial, setDeletingTrial] = useState<string | null>(null)
   const action = useAction()
   const setImmersive = useAppStore(s => s.setImmersive)
-  const copingCards = useLiveQuery(() => db.copingCards.orderBy('createdAt').toArray(), []) ?? []
+  const copingCards = useLiveQuery(() => db.copingCards.orderBy('createdAt').reverse().toArray(), []) ?? []
 
   async function create(name: string, steps: ExposureStep[], guided = false) {
     if (
@@ -94,11 +112,14 @@ export function ExposureSection({
       <TrialRunner
         key={target.step?.id ?? 'experiment'}
         target={target}
+        direction={direction?.id === target.ladder?.directionId ? direction : undefined}
+        daily={daily}
         behaviors={behaviors}
         copingCards={copingCards}
         onBack={() => {
           setImmersive(false)
-          setTarget(null)
+          if (daily) onHome()
+          else setTarget(null)
         }}
       />
     )
@@ -113,7 +134,7 @@ export function ExposureSection({
           </Button>
           <Button variant="secondary" onClick={() => setCustom(c => !c)}>
             <Plus size={16} />
-            新建暴露阶梯
+            新建勇气阶梯
           </Button>
         </div>
 
@@ -140,7 +161,13 @@ export function ExposureSection({
                 key={t.id}
                 type="button"
                 disabled={action.busy || ladders.some(l => l.title === t.title)}
-                onClick={() => void create(t.title, t.steps.map(s => row(s.text, s.targetSuds)), t.guided)}
+                onClick={() =>
+                  void create(
+                    t.title,
+                    t.steps.map(s => row(s.text, s.targetSuds)),
+                    t.guided,
+                  )
+                }
                 className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2 text-left text-sm font-medium hover:bg-sage-light disabled:opacity-50"
               >
                 {t.title}
@@ -155,7 +182,13 @@ export function ExposureSection({
       {[...ladders]
         .sort((a, b) => b.createdAt - a.createdAt)
         .map(l => (
-          <LadderCard key={l.id} ladder={l} onTrial={step => setTarget({ ladder: l, step })} />
+          <LadderCard
+            onPin={onPin}
+            direction={direction}
+            key={l.id}
+            ladder={l}
+            onTrial={step => setTarget({ ladder: l, step })}
+          />
         ))}
 
       {trials.length > 0 && (
@@ -173,7 +206,9 @@ export function ExposureSection({
                     {t.retreatCount ? ` · 暂歇 ${t.retreatCount} 次` : ''}
                   </span>
                 </summary>
-                <p className="text-xs text-muted">原预测：{t.prediction}（{t.predictedProbability}%）</p>
+                <p className="text-xs text-muted">
+                  原预测：{t.prediction}（{t.predictedProbability}%）
+                </p>
                 <p className="text-xs text-ink">实际观察：{t.actualOutcome}</p>
                 {t.copingNote && <p className="text-xs text-muted">我的应对：{t.copingNote}</p>}
                 {t.takeaway && <p className="text-xs text-sage">收获：{t.takeaway}</p>}
@@ -185,14 +220,20 @@ export function ExposureSection({
                         className="min-h-8 px-2 text-xs text-[#8b572a]"
                         disabled={action.busy}
                         onClick={() =>
-                          void action.run(() => removeTrial(t)).then(ok => {
-                            if (ok) setDeletingTrial(null)
-                          })
+                          void action
+                            .run(() => removeTrial(t))
+                            .then(ok => {
+                              if (ok) setDeletingTrial(null)
+                            })
                         }
                       >
                         确认删除
                       </Button>
-                      <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setDeletingTrial(null)}>
+                      <Button
+                        variant="ghost"
+                        className="min-h-8 px-2 text-xs"
+                        onClick={() => setDeletingTrial(null)}
+                      >
                         保留
                       </Button>
                     </div>
@@ -215,7 +256,17 @@ export function ExposureSection({
   )
 }
 
-function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (step: ExposureStep) => void }) {
+function LadderCard({
+  ladder,
+  onTrial,
+  onPin,
+  direction,
+}: {
+  direction?: Direction
+  onPin: (l: ExposureLadder, s: ExposureStep) => Promise<void>
+  ladder: ExposureLadder
+  onTrial: (step: ExposureStep) => void
+}) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
   const [level, setLevel] = useState(4)
@@ -234,9 +285,11 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
             onSubmit={e => {
               e.preventDefault()
               if (newTitle.trim()) {
-                void action.run(() => db.exposureLadders.update(ladder.id, { title: newTitle.trim() })).then(ok => {
-                  if (ok) setRenaming(false)
-                })
+                void action
+                  .run(() => db.exposureLadders.update(ladder.id, { title: newTitle.trim() }))
+                  .then(ok => {
+                    if (ok) setRenaming(false)
+                  })
               }
             }}
           >
@@ -259,11 +312,6 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
           <>
             <h3 className="break-words text-base font-semibold">{ladder.title}</h3>
             <div className="flex shrink-0 items-center gap-1">
-              {!ladder.guided && (
-                <span className="rounded-lg bg-sage-light px-2 py-0.5 text-xs font-semibold text-sage">
-                  {ladder.steps.filter(x => x.completedCount > 0).length}/{ladder.steps.length}
-                </span>
-              )}
               <button
                 type="button"
                 aria-label="重命名阶梯"
@@ -289,6 +337,23 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
         )}
       </div>
 
+      {direction && !ladder.guided && (
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            disabled={action.busy}
+            checked={ladder.directionId === direction.id}
+            onChange={() =>
+              void action.run(() =>
+                db.exposureLadders.update(ladder.id, {
+                  directionId: ladder.directionId === direction.id ? undefined : direction.id,
+                }),
+              )
+            }
+          />
+          关联方向 · {direction.title}
+        </label>
+      )}
       {confirmDeleteLadder && (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-earth-light px-3 py-2 text-xs">
           <span>确认删除「{ladder.title}」？</span>
@@ -309,7 +374,9 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
       )}
 
       {ladder.guided && (
-        <p className="text-xs leading-5 text-muted">此模板用于与专业人员沟通，请勿自行诱发躯体症状；新发不适请先就医。</p>
+        <p className="text-xs leading-5 text-muted">
+          此模板用于与专业人员沟通，请勿自行诱发躯体症状；新发不适请先就医。
+        </p>
       )}
 
       {[...ladder.steps]
@@ -327,7 +394,6 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
                   {!ladder.guided && (
                     <p className="mt-0.5 text-xs text-muted">
                       预期焦虑 {level10} / 10 · 已练 {s.completedCount} 次
-
                     </p>
                   )}
                 </div>
@@ -335,7 +401,14 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
               {!ladder.guided && (
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" onClick={() => onTrial(s)}>
-                    开始练习
+                    开始尝试
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={() => void action.run(() => onPin(ladder, s))}
+                  >
+                    选作今天的一步
                   </Button>
                   <Button
                     variant="ghost"
@@ -370,12 +443,14 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
             onSubmit={e => {
               e.preventDefault()
               if (text.trim())
-                void action.run(() => editSteps(ladder.id, steps => [...steps, row(text.trim(), level)])).then(ok => {
-                  if (ok) {
-                    setAdding(false)
-                    setText('')
-                  }
-                })
+                void action
+                  .run(() => editSteps(ladder.id, steps => [...steps, row(text.trim(), level)]))
+                  .then(ok => {
+                    if (ok) {
+                      setAdding(false)
+                      setText('')
+                    }
+                  })
             }}
           >
             <Field label="步骤内容" value={text} onChange={setText} maxLength={200} />
@@ -415,17 +490,23 @@ function MiniBreathBar() {
 
 function TrialRunner({
   target,
+  direction,
+  daily,
   behaviors,
   copingCards,
   onBack,
 }: {
   target: Target
+  direction?: Direction
+  daily?: DailyStep
   behaviors: SafetyBehaviorItem[]
   copingCards: CopingCard[]
   onBack: () => void
 }) {
   const [stage, setStage] = useState<'pre' | 'during' | 'retreat' | 'post' | 'saved'>('pre')
   const [task, setTask] = useState(target.step?.text ?? '')
+  const [smaller, shrink] = useState(false)
+  const [revision, revise] = useState('')
   const [prediction, setPrediction] = useState('')
   const [probability, setProbability] = useState(50)
   const [drop, setDrop] = useState('')
@@ -453,14 +534,26 @@ function TrialRunner({
     return () => setImmersive(false)
   }, [setImmersive])
 
+  const [exiting, setExiting] = useState(false)
+
+  function review() {
+    setExiting(false)
+    setDuration(Math.round(elapsed))
+    setSegmentStart(null)
+    setStage('post')
+  }
+
   async function save() {
     if (start === null || !outcome || end === undefined) return
     const trial: ExposureTrial = {
       id: crypto.randomUUID(),
       createdAt: start,
       kind: target.step ? 'exposure' : 'behavioral_experiment',
+      direction: direction?.title,
+      directionId: direction?.id,
       ladderId: target.ladder?.id,
-      stepId: target.step?.id,
+      stepId: target.step?.text === task.trim() ? target.step.id : undefined,
+      originalTask: target.step && target.step.text !== task.trim() ? target.step.text : undefined,
       task: task.trim(),
       prediction: prediction.trim(),
       predictedProbability: probability,
@@ -477,35 +570,64 @@ function TrialRunner({
     }
     if (
       await action.run(() =>
-        db.transaction('rw', db.exposureTrials, db.exposureLadders, async () => {
+        db.transaction('rw', [db.exposureTrials, db.exposureLadders, db.dailySteps], async () => {
+          const day = await db.dailySteps.get(daily?.id ?? todayKey())
+          if (
+            day?.state === 'chosen' &&
+            day.source === 'ladder' &&
+            day.ladderId === trial.ladderId &&
+            !!day.stepId &&
+            (daily
+              ? day.createdAt === daily.createdAt && day.stepId === target.step?.id
+              : day.createdAt <= start && day.stepId === trial.stepId)
+          ) {
+            trial.dayId = day.id
+            await db.dailySteps.update(day.id, { state: 'done', text: trial.task, resultId: trial.id })
+          }
           await db.exposureTrials.add(trial)
           if (trial.ladderId && trial.stepId) {
             const ladder = await db.exposureLadders.get(trial.ladderId)
             if (ladder) {
               await db.exposureLadders.update(ladder.id, {
-                steps: ladder.steps.map(s => (s.id === trial.stepId ? { ...s, completedCount: s.completedCount + 1 } : s)),
+                steps: ladder.steps.map(s =>
+                  s.id === trial.stepId ? { ...s, completedCount: s.completedCount + 1 } : s,
+                ),
               })
             }
           }
         }),
       )
     ) {
+      setImmersive(false)
       setStage('saved')
     }
   }
 
   return (
     <Card className="space-y-4">
-      <h2 className="break-words text-lg font-semibold">{target.step?.text || (stage === 'pre' ? '验证一个预测' : task)}</h2>
+      <h2 className="break-words text-lg font-semibold">
+        {target.step ? task : stage === 'pre' ? '验证一个预测' : task}
+      </h2>
 
       {stage === 'pre' && (
         <>
           {!target.step && <Field label="准备尝试的小行动" value={task} onChange={setTask} maxLength={200} />}
-          <Field label="预测会发生什么" placeholder="例如：对方会明显嘲笑我" value={prediction} onChange={setPrediction} maxLength={500} />
+          <Field
+            label="预测会发生什么"
+            placeholder="例如：对方会明显嘲笑我"
+            value={prediction}
+            onChange={setPrediction}
+            maxLength={500}
+          />
           <ProbabilitySlider label="我估计发生的概率" value={probability} onChange={setProbability} />
           <Field label="这次想减少的反复确认或回避（选填）" value={drop} onChange={setDrop} maxLength={250} />
           {behaviors.length > 0 && (
-            <select className={inputClass} aria-label="从重复行为清单选择" value="" onChange={e => setDrop(e.target.value)}>
+            <select
+              className={inputClass}
+              aria-label="从重复行为清单选择"
+              value=""
+              onChange={e => setDrop(e.target.value)}
+            >
               <option value="">从重复行为清单选择（选填）</option>
               {behaviors.map(b => (
                 <option key={b.id} value={b.text}>
@@ -553,10 +675,12 @@ function TrialRunner({
             <Button
               variant={showCoping ? 'primary' : 'secondary'}
               className="px-2 text-xs whitespace-nowrap"
+              disabled={!copingCards.length}
+              aria-expanded={showCoping}
               onClick={() => setShowCoping(v => !v)}
             >
               <Feather size={14} />
-              卡片
+              支持卡
             </Button>
             <Button
               variant={showBreath ? 'primary' : 'secondary'}
@@ -584,28 +708,20 @@ function TrialRunner({
           {showBreath && <MiniBreathBar />}
 
           {showCoping && copingCards.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCopingIdx(i => (i + 1) % copingCards.length)}
-              className="w-full rounded-xl bg-canvas p-3 text-left text-sm leading-6 text-ink"
-            >
-              {copingCards[copingIdx % copingCards.length].text}
-              <span className="mt-1 block text-[11px] text-muted">轻点换一句</span>
-            </button>
+            <PocketNote
+              cards={copingCards}
+              index={copingIdx}
+              next={() => setCopingIdx(i => (i + 1) % copingCards.length)}
+            />
           )}
 
           <TapScale label="记录最高焦虑刻度（选填）" value={peak} onChange={n => setPeak(p => Math.max(p, n))} />
 
-          <Button
-            className="w-full"
-            onClick={() => {
-              setDuration(Math.round(elapsed))
-              setSegmentStart(null)
-              setStage('post')
-              setImmersive(false)
-            }}
-          >
-            完成并复盘
+          <Button className="w-full" onClick={review}>
+            结束并回顾
+          </Button>
+          <Button variant="ghost" onClick={() => setExiting(true)}>
+            直接结束，不保存
           </Button>
         </>
       )}
@@ -615,43 +731,69 @@ function TrialRunner({
         <div className="space-y-4">
           <div className="rounded-2xl bg-earth-light p-4 text-center">
             <p className="text-sm font-semibold text-[#7b5230]">已暂停</p>
-            <p className="mt-1 text-xs leading-5 text-[#7b5230]/85">
-              准备好后可以继续，或直接记录这次观察。
-            </p>
+            <p className="mt-1 text-xs leading-5 text-[#7b5230]/85">准备好后可以继续，或直接记录这次观察。</p>
           </div>
 
           <MiniBreathBar />
 
           {copingCards.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCopingIdx(i => (i + 1) % copingCards.length)}
-              className="w-full rounded-xl bg-canvas p-3 text-left text-sm leading-6 text-ink"
-            >
-              {copingCards[copingIdx % copingCards.length].text}
-              <span className="mt-1 block text-[11px] text-muted">轻点换一句</span>
-            </button>
+            <PocketNote
+              cards={copingCards}
+              index={copingIdx}
+              next={() => setCopingIdx(i => (i + 1) % copingCards.length)}
+            />
           )}
 
           <div className="flex flex-col gap-2">
-            <Button className="w-full" onClick={() => {
-              setSegmentStart(Date.now())
-              setStage('during')
-            }}>
+            {smaller ? (
+              <div className="space-y-2">
+                <Field label="换成更小的尝试" value={revision} onChange={revise} />
+                <p className="text-xs text-muted">保留原来的阶梯，重新写下这次的预测和起点。</p>
+                <Button
+                  disabled={!revision.trim() || revision.trim() === task}
+                  onClick={() => {
+                    setTask(revision.trim())
+                    setPrediction('')
+                    setPreviousSeconds(0)
+                    setPeak(initial)
+                    setStart(null)
+                    setStage('pre')
+                    setImmersive(false)
+                    shrink(false)
+                  }}
+                >
+                  用这一步重新开始
+                </Button>
+                <Button variant="ghost" onClick={() => shrink(false)}>
+                  取消
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  revise(task)
+                  shrink(true)
+                }}
+              >
+                缩小这一步
+              </Button>
+            )}
+            <Button
+              className="w-full"
+              onClick={() => {
+                setSegmentStart(Date.now())
+                setStage('during')
+              }}
+            >
               <RotateCcw size={15} />
               继续练习
             </Button>
-            <Button
-              variant="ghost"
-              className="w-full text-muted"
-              onClick={() => {
-                setDuration(Math.round(elapsed))
-                setSegmentStart(null)
-                setStage('post')
-                setImmersive(false)
-              }}
-            >
+            <Button variant="ghost" className="w-full text-muted" onClick={review}>
               结束并复盘
+            </Button>
+            <Button variant="ghost" onClick={() => setExiting(true)}>
+              直接结束，不保存
             </Button>
           </div>
         </div>
@@ -659,7 +801,9 @@ function TrialRunner({
 
       {stage === 'post' && (
         <>
-          <blockquote className="rounded-xl bg-sage-light p-3 text-sm">原先的预测 · {prediction}（{probability}%）</blockquote>
+          <blockquote className="rounded-xl bg-sage-light p-3 text-sm">
+            原先的预测 · {prediction}（{probability}%）
+          </blockquote>
           <TapScale label="结束时的焦虑刻度（0–10）" value={end} onChange={setEnd} />
           <Field
             label="实际发生了什么"
@@ -685,21 +829,48 @@ function TrialRunner({
             >
               保存
             </Button>
-            <Button variant="ghost" disabled={action.busy} onClick={onBack}>
+            <Button variant="ghost" disabled={action.busy} onClick={() => setExiting(true)}>
               放弃
             </Button>
           </div>
         </>
       )}
 
+      {exiting && (
+        <ModalSheet
+          title={stage === 'post' ? '放弃这次记录吗？' : '要结束这次尝试吗？'}
+          onClose={() => setExiting(false)}
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-muted">直接结束后，这次填写的内容不会保存。</p>
+            {stage !== 'post' && (
+              <Button className="w-full" onClick={review}>
+                结束并记录
+              </Button>
+            )}
+            <Button
+              className="w-full"
+              variant={stage === 'post' ? 'primary' : 'secondary'}
+              onClick={() => setExiting(false)}
+            >
+              {stage === 'post' ? '继续填写' : stage === 'retreat' ? '回到暂停页' : '继续练习'}
+            </Button>
+            <Button className="w-full" variant="ghost" onClick={onBack}>
+              确认结束，不保存
+            </Button>
+          </div>
+        </ModalSheet>
+      )}
       {stage === 'saved' && (
         <div className="space-y-3">
           <div className="rounded-2xl bg-sage-light p-4">
             <p className="text-sm font-semibold text-sage">已保存练习</p>
-            <p className="mt-1 text-sm text-ink">{prediction} → {actual}</p>
+            <p className="mt-1 text-sm text-ink">
+              {prediction} → {actual}
+            </p>
           </div>
           <Button variant="secondary" className="w-full" onClick={onBack}>
-            返回阶梯列表
+            {daily ? '回到向前' : '返回阶梯列表'}
           </Button>
         </div>
       )}

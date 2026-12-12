@@ -8,24 +8,15 @@ import {
   clearThoughtDraft,
   loadThoughtDraft,
   saveThoughtDraft,
+  type DraftScope,
   type StoredThoughtDraft,
   type ThoughtDraftFields,
 } from '../../storage/drafts'
-import {
-  AnxietySlider,
-  Button,
-  Card,
-  Feedback,
-  Field,
-  ProbabilitySlider,
-  useAction,
-} from '../../ui/primitives'
+import { AnxietySlider, Button, Card, Feedback, Field, ProbabilitySlider, useAction } from '../../ui/primitives'
 
 const empty: ThoughtDraftFields = {
   situation: '',
   thought: '',
-  beliefBefore: 50,
-  anxietyBefore: 5,
   distortionIds: [] as string[],
   innerVoice: undefined as InnerVoiceId | undefined,
   evidenceFor: '',
@@ -34,25 +25,47 @@ const empty: ThoughtDraftFields = {
   realisticProbability: undefined as number | undefined,
   copingPlan: '',
   balancedThought: '',
-  beliefAfter: 50,
-  anxietyAfter: 5,
 }
 
 const TITLES = ['发生了什么？', '冒出了什么想法？', '内在声音与思维模式', '已知事实（选填）', '更平衡的看法']
 
-export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
-  const [pendingDraft, setPendingDraft] = useState<StoredThoughtDraft | null>(() => loadThoughtDraft())
+export function ThoughtRecordFlow({
+  records,
+  initialThought = '',
+  initialVoice,
+  worryId,
+  cycleId,
+  onSwitch,
+  onAnother,
+}: {
+  records: ThoughtRecord[]
+  initialThought?: string
+  initialVoice?: InnerVoiceId
+  worryId?: string
+  cycleId?: string
+  onSwitch: (thought: string, voice?: InnerVoiceId) => void
+  onAnother: () => void
+}) {
+  const scope: DraftScope = worryId ? `worry:${worryId}` : cycleId ? `cycle:${cycleId}` : 'general'
+  const [initial] = useState<ThoughtDraftFields>(() => ({
+    ...empty,
+    thought: initialThought,
+    innerVoice: initialVoice,
+    worryId,
+  }))
+  const [recordId, setRecordId] = useState('')
+  const [pendingDraft, setPendingDraft] = useState<StoredThoughtDraft | null>(() => loadThoughtDraft(scope))
   const [step, setStep] = useState(0)
-  const [draft, setDraft] = useState<ThoughtDraftFields>(empty)
+  const [draft, setDraft] = useState<ThoughtDraftFields>(initial)
   const [saved, setSaved] = useState(false)
   const [savedAsCard, setSavedAsCard] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const action = useAction()
 
   useEffect(() => {
-    if (pendingDraft || saved) return
-    saveThoughtDraft(step, draft)
-  }, [step, draft, pendingDraft, saved])
+    if (pendingDraft || saved || draft === initial) return
+    saveThoughtDraft(step, draft, scope)
+  }, [step, draft, pendingDraft, saved, scope, initial])
 
   function change<K extends keyof ThoughtDraftFields>(k: K, v: ThoughtDraftFields[K]) {
     setDraft(d => ({ ...d, [k]: v }))
@@ -66,10 +79,10 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
   }
 
   function discardDraft() {
-    clearThoughtDraft()
+    clearThoughtDraft(scope)
     setPendingDraft(null)
     setStep(0)
-    setDraft(empty)
+    setDraft(initial)
   }
 
   useEffect(() => {
@@ -86,8 +99,17 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
           : true
 
   async function save() {
-    if (await action.run(() => db.thoughtRecords.add({ ...draft, id: crypto.randomUUID(), createdAt: Date.now() }))) {
-      clearThoughtDraft()
+    const id = crypto.randomUUID()
+    if (
+      await action.run(() =>
+        db.transaction('rw', db.thoughtRecords, db.worries, async () => {
+          await db.thoughtRecords.add({ ...draft, id, createdAt: Date.now() })
+          if (draft.worryId) await db.worries.update(draft.worryId, { status: 'defused', processedAt: Date.now() })
+        }),
+      )
+    ) {
+      setRecordId(id)
+      clearThoughtDraft(scope)
       setSaved(true)
       setSavedAsCard(false)
     }
@@ -99,6 +121,7 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
       db.copingCards.add({
         id: crypto.randomUUID(),
         createdAt: Date.now(),
+        sourceId: recordId,
         text: draft.balancedThought.trim(),
       }),
     )
@@ -108,12 +131,19 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
   return (
     <>
       <Card className="space-y-4">
+        {!saved && (
+          <Button variant="ghost" disabled={action.busy} onClick={() => onSwitch(draft.thought, draft.innerVoice)}>
+            换个方式
+          </Button>
+        )}
         {pendingDraft ? (
           <div className="space-y-4">
             <div className="space-y-1">
               <h2 className="text-base font-semibold">上次写到一半（第 {pendingDraft.step + 1} / 5 步）</h2>
               <p className="line-clamp-2 break-words text-xs leading-5 text-muted">
-                {pendingDraft.draft.thought.trim() || pendingDraft.draft.situation.trim() || '已保留你上次输入的内容'}
+                {pendingDraft.draft.thought.trim() ||
+                  pendingDraft.draft.situation.trim() ||
+                  '已保留你上次输入的内容'}
               </p>
             </div>
             <div className="flex gap-2">
@@ -128,9 +158,16 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
         ) : saved ? (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">已保存思维记录</h2>
-            <p className="text-sm text-muted">
-              相信程度 {draft.beliefBefore}% → {draft.beliefAfter}% · 焦虑刻度 {draft.anxietyBefore} → {draft.anxietyAfter}
-            </p>
+            {draft.beliefBefore != null && (
+              <p>
+                起初相信程度 {draft.beliefBefore}% · 焦虑刻度 {draft.anxietyBefore}
+              </p>
+            )}
+            {draft.beliefAfter != null && (
+              <p>
+                现在相信程度 {draft.beliefAfter}% · 焦虑刻度 {draft.anxietyAfter}
+              </p>
+            )}
             <div className="rounded-2xl bg-canvas p-3.5 text-sm leading-6 text-ink">
               「{draft.balancedThought}」
             </div>
@@ -141,17 +178,9 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                 onClick={() => void saveToCopingCard()}
               >
                 <Feather size={15} />
-                {savedAsCard ? '已存入我的应对卡' : '把这条平衡看法存为应对卡'}
+                {savedAsCard ? '已存入我的支持卡' : '把这条平衡看法存为支持卡'}
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setDraft(empty)
-                  setStep(0)
-                  setSaved(false)
-                  setSavedAsCard(false)
-                }}
-              >
+              <Button variant="ghost" onClick={onAnother}>
                 写下一条
               </Button>
             </div>
@@ -165,10 +194,18 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
             </div>
             <h2 className="text-lg font-semibold">{TITLES[step]}</h2>
 
-            {step >= 2 && <blockquote className="rounded-xl bg-sage-light p-4 text-sm">「{draft.thought}」</blockquote>}
-            {step === 4 && [draft.evidenceFor, draft.evidenceAgainst].map((fact, i) => fact.trim() && (
-              <p key={i} className="text-sm text-muted">{i ? '不支持' : '支持'} · {fact}</p>
-            ))}
+            {step >= 2 && (
+              <blockquote className="rounded-xl bg-sage-light p-4 text-sm">「{draft.thought}」</blockquote>
+            )}
+            {step === 4 &&
+              [draft.evidenceFor, draft.evidenceAgainst].map(
+                (fact, i) =>
+                  fact.trim() && (
+                    <p key={i} className="text-sm text-muted">
+                      {i ? '不支持' : '支持'} · {fact}
+                    </p>
+                  ),
+              )}
             {step === 0 && (
               <Field
                 label="客观事件"
@@ -181,9 +218,41 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
 
             {step === 1 && (
               <>
-                <Field label="当时脑海里闪过的话" value={draft.thought} onChange={v => change('thought', v)} multiline />
-                <ProbabilitySlider label="相信程度" value={draft.beliefBefore} onChange={v => change('beliefBefore', v)} />
-                <AnxietySlider label="焦虑刻度（0–10）" value={draft.anxietyBefore} onChange={v => change('anxietyBefore', v)} />
+                <Field
+                  label="当时脑海里闪过的话"
+                  value={draft.thought}
+                  onChange={v => change('thought', v)}
+                  multiline
+                />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.beliefBefore != null}
+                    onChange={e => {
+                      const enabled = e.target.checked
+                      setDraft(d => ({
+                        ...d,
+                        beliefBefore: enabled ? 50 : undefined,
+                        anxietyBefore: enabled ? 5 : undefined,
+                      }))
+                    }}
+                  />
+                  记录此刻的相信程度和焦虑刻度（选填）
+                </label>
+                {draft.beliefBefore != null && draft.anxietyBefore != null && (
+                  <>
+                    <ProbabilitySlider
+                      label="相信程度"
+                      value={draft.beliefBefore}
+                      onChange={v => change('beliefBefore', v)}
+                    />
+                    <AnxietySlider
+                      label="焦虑刻度（0–10）"
+                      value={draft.anxietyBefore}
+                      onChange={v => change('anxietyBefore', v)}
+                    />
+                  </>
+                )}
               </>
             )}
 
@@ -227,7 +296,9 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                           onClick={() =>
                             change(
                               'distortionIds',
-                              active ? draft.distortionIds.filter(x => x !== d.id) : [...draft.distortionIds, d.id],
+                              active
+                                ? draft.distortionIds.filter(x => x !== d.id)
+                                : [...draft.distortionIds, d.id],
                             )
                           }
                           className={`min-h-10 rounded-xl border px-3 text-sm font-medium transition-colors ${
@@ -258,8 +329,18 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
 
             {step === 3 && (
               <>
-                <Field label="支持它的事实" value={draft.evidenceFor} onChange={v => change('evidenceFor', v)} multiline />
-                <Field label="不支持它的事实" value={draft.evidenceAgainst} onChange={v => change('evidenceAgainst', v)} multiline />
+                <Field
+                  label="支持它的事实"
+                  value={draft.evidenceFor}
+                  onChange={v => change('evidenceFor', v)}
+                  multiline
+                />
+                <Field
+                  label="不支持它的事实"
+                  value={draft.evidenceAgainst}
+                  onChange={v => change('evidenceAgainst', v)}
+                  multiline
+                />
                 <details className="rounded-xl border border-line p-3">
                   <summary className="text-sm font-medium">最坏情况推演（选填）</summary>
                   <div className="mt-3 space-y-3">
@@ -276,12 +357,19 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                         onChange={e =>
                           change(
                             'realisticProbability',
-                            e.target.value === '' ? undefined : Math.min(100, Math.max(0, e.target.valueAsNumber || 0)),
+                            e.target.value === ''
+                              ? undefined
+                              : Math.min(100, Math.max(0, e.target.valueAsNumber || 0)),
                           )
                         }
                       />
                     </label>
-                    <Field label="真发生怎么应对" value={draft.copingPlan} onChange={v => change('copingPlan', v)} multiline />
+                    <Field
+                      label="真发生怎么应对"
+                      value={draft.copingPlan}
+                      onChange={v => change('copingPlan', v)}
+                      multiline
+                    />
                   </div>
                 </details>
               </>
@@ -296,8 +384,35 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                   onChange={v => change('balancedThought', v)}
                   multiline
                 />
-                <ProbabilitySlider label="现在相信原想法" value={draft.beliefAfter} onChange={v => change('beliefAfter', v)} />
-                <AnxietySlider label="现在焦虑刻度（0–10）" value={draft.anxietyAfter} onChange={v => change('anxietyAfter', v)} />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.beliefAfter != null}
+                    onChange={e => {
+                      const enabled = e.target.checked
+                      setDraft(d => ({
+                        ...d,
+                        beliefAfter: enabled ? 50 : undefined,
+                        anxietyAfter: enabled ? 5 : undefined,
+                      }))
+                    }}
+                  />
+                  记录现在的相信程度和焦虑刻度（选填）
+                </label>
+                {draft.beliefAfter != null && draft.anxietyAfter != null && (
+                  <>
+                    <ProbabilitySlider
+                      label="现在相信原想法"
+                      value={draft.beliefAfter}
+                      onChange={v => change('beliefAfter', v)}
+                    />
+                    <AnxietySlider
+                      label="现在焦虑刻度（0–10）"
+                      value={draft.anxietyAfter}
+                      onChange={v => change('anxietyAfter', v)}
+                    />
+                  </>
+                )}
               </>
             )}
 
@@ -313,10 +428,6 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                 onClick={() => {
                   if (step === 4) void save()
                   else {
-                    if (step === 1) {
-                      change('beliefAfter', draft.beliefBefore)
-                      change('anxietyAfter', draft.anxietyBefore)
-                    }
                     setStep(s => s + 1)
                   }
                 }}
@@ -342,7 +453,10 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                   <summary className="break-words font-medium">
                     {x.situation}
                     <span className="block text-xs text-muted">
-                      {formatDate(x.createdAt)} · {x.beliefBefore}% → {x.beliefAfter}%
+                      {formatDate(x.createdAt)}
+                      {x.beliefBefore != null &&
+                        x.beliefAfter != null &&
+                        ` · ${x.beliefBefore}% → ${x.beliefAfter}%`}
                       {voice ? ` · ${voice.name}` : ''}
                     </span>
                   </summary>
@@ -356,14 +470,20 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                           className="min-h-8 px-2 text-xs text-[#8b572a]"
                           disabled={action.busy}
                           onClick={() =>
-                            void action.run(() => db.thoughtRecords.delete(x.id)).then(ok => {
-                              if (ok) setDeletingId(null)
-                            })
+                            void action
+                              .run(() => db.thoughtRecords.delete(x.id))
+                              .then(ok => {
+                                if (ok) setDeletingId(null)
+                              })
                           }
                         >
                           确认删除
                         </Button>
-                        <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setDeletingId(null)}>
+                        <Button
+                          variant="ghost"
+                          className="min-h-8 px-2 text-xs"
+                          onClick={() => setDeletingId(null)}
+                        >
                           保留
                         </Button>
                       </div>

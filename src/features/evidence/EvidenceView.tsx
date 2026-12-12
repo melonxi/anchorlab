@@ -1,16 +1,25 @@
+import { Stories } from './Stories'
 import { useState } from 'react'
 import { ArrowUpRight, Check, Coffee, Dumbbell, Moon } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import {
   computeEvidenceSummary,
-  formatDate,
   formatNumber,
   generateTherapistReportMarkdown,
   todayKey,
 } from '../../domain/evidence'
 import type { AppSettings, DailyBodyCheckin, EvidenceData } from '../../domain/types'
 import { db } from '../../storage/db'
-import { Button, Card, Feedback, ModalSheet, SectionHeader, downloadText, inputClass, useAction } from '../../ui/primitives'
+import {
+  Button,
+  Card,
+  Feedback,
+  ModalSheet,
+  SectionHeader,
+  downloadText,
+  inputClass,
+  useAction,
+} from '../../ui/primitives'
 
 export function EvidenceView({
   data,
@@ -79,52 +88,20 @@ export function EvidenceView({
 
   return (
     <>
-      <SectionHeader title="练习记录" info="记录保存在当前浏览器，可在设置中备份。" />
-      <Card className="space-y-3">
-        <h2 className="font-semibold">本周练习</h2>
-        <div className="grid grid-cols-3 gap-2">
-          {stat('呼吸与放松', s.weeklyRelaxationCount, '次')}
-          {stat('暴露练习', s.weeklyExposureCount, '次')}
-          {stat('思维记录', s.weeklyThoughtCount, '次')}
-        </div>
-      </Card>
+      <SectionHeader title="回望" info="记录保存在当前浏览器，可在设置中备份。" />
+      {!!(s.weeklyRelaxationCount || s.weeklyExposureCount || s.weeklyThoughtCount) && (
+        <Card className="space-y-3">
+          <h2 className="font-semibold">这一周</h2>
+          <div className="grid grid-cols-3 gap-2">
+            {stat('呼吸与放松', s.weeklyRelaxationCount, '次')}
+            {stat('阶梯与实验', s.weeklyExposureCount, '次')}
+            {stat('内心对话', s.weeklyThoughtCount, '次')}
+          </div>
+        </Card>
+      )}
 
-      {/* Bourne Ch. 5 / 15 / 16: Daily physiological baseline check-in */}
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">今日状态</h2>
-          <span className="text-xs text-muted">运动 · 咖啡因 · 睡眠</span>
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              ['exercise', '运动 20 分钟', Dumbbell],
-              ['lowCaffeine', '少咖啡因', Coffee],
-              ['goodSleep', '睡眠尚可', Moon],
-            ] as const
-          ).map(([key, label, Icon]) => {
-            const active = todayCheckin[key]
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                disabled={action.busy}
-                onClick={() => void toggleCheckin(key)}
-                className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-sage bg-sage-light text-sage'
-                    : 'border-line bg-canvas text-muted hover:bg-sage-light/50'
-                }`}
-              >
-                {active ? <Check size={16} /> : <Icon size={16} />}
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </Card>
-
+      <Stories rows={s.courageMilestones} />
+      <h2 className="text-lg font-semibold">看见自己的模式</h2>
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold">我开始紧张时</h2>
@@ -163,38 +140,41 @@ export function EvidenceView({
           </form>
         ) : (
           <p className="text-xs leading-5 text-muted">
-            {settings.level4Cue
-              ? settings.level4Cue
-              : '你最先注意到哪些身体变化或念头？'}
+            {settings.level4Cue ? settings.level4Cue : '你最先注意到哪些身体变化或念头？'}
           </p>
         )}
       </Card>
 
-      {s.totalPredictions > 0 && <Card className="space-y-4">
-        <h2 className="text-base font-semibold">预测与结果 · {s.totalPredictions} 条</h2>
-        <div className="grid grid-cols-2 gap-2">
-          {stat('如预期发生', s.happenedCopedCount, '条')}
-          {stat('还不能判断', s.unclearCount, '条')}
-          {stat('未发生', s.catastropheDidNotHappenCount, '条')}
-          {stat('比预期轻', s.milderCount, '条')}
-        </div>
-
-        {s.pairedCount > 0 && (
-          <div className="space-y-2.5 rounded-xl border border-line p-3">
-            <p className="text-xs text-muted">暴露实验对比（{s.pairedCount} 次）</p>
-            {bar('平均预测概率', s.pairedPredictedProbability, 'bg-mist')}
-            {bar('实际按预期发生', s.pairedOccurrenceRate, 'bg-sage')}
+      {s.totalPredictions > 0 && (
+        <Card className="space-y-4">
+          <h2 className="text-base font-semibold">预测与结果 · {s.totalPredictions} 条</h2>
+          <div className="grid grid-cols-2 gap-2">
+            {stat('如预期发生', s.happenedCopedCount, '条')}
+            {stat('还不能判断', s.unclearCount, '条')}
+            {stat('未发生', s.catastropheDidNotHappenCount, '条')}
+            {stat('比预期轻', s.milderCount, '条')}
           </div>
-        )}
-      </Card>}
+
+          {s.pairedCount > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-line p-3">
+              <p className="text-xs text-muted">暴露实验对比（{s.pairedCount} 次）</p>
+              {bar('平均预测概率', s.pairedPredictedProbability, 'bg-mist')}
+              {bar('实际按预期发生', s.pairedOccurrenceRate, 'bg-sage')}
+            </div>
+          )}
+        </Card>
+      )}
 
       {(s.topDistortions.length > 0 || s.topVoices.length > 0) && (
         <Card className="space-y-3">
-          <h2 className="text-base font-semibold">思维模式与内在声音</h2>
+          <h2 className="text-base font-semibold">想法与内心声音</h2>
           {s.topVoices.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {s.topVoices.map(v => (
-                <span key={v.id} className="rounded-full bg-earth-light px-2.5 py-1 text-xs font-medium text-[#7b5230]">
+                <span
+                  key={v.id}
+                  className="rounded-full bg-earth-light px-2.5 py-1 text-xs font-medium text-[#7b5230]"
+                >
                   {v.name} · {v.count} 次
                 </span>
               ))}
@@ -221,25 +201,51 @@ export function EvidenceView({
         </Card>
       )}
 
-      <Card className="space-y-3">
-        <h2 className="text-base font-semibold">最近动态</h2>
-        {s.courageMilestones.length ? (
-          <ol className="space-y-2">
-            {s.courageMilestones.map(m => (
-              <li key={m.id} className="flex items-start gap-2.5 rounded-xl bg-canvas p-3">
-                <span className="shrink-0 rounded-md bg-sage-light px-2 py-0.5 text-xs font-semibold text-sage">
-                  {m.type}
-                </span>
-                <div className="min-w-0">
-                  <p className="break-words text-sm">{m.text}</p>
-                  <p className="mt-0.5 text-xs text-muted">{formatDate(m.date)}</p>
-                </div>
-              </li>
+      <Card>
+        <details>
+          <summary className="font-semibold">生活背景 · 今天的状态</summary>
+          <p className="my-3 text-sm text-muted">按需记下运动、咖啡因与睡眠，方便日后对照。</p>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ['exercise', '运动 20 分钟', Dumbbell],
+                ['lowCaffeine', '少咖啡因', Coffee],
+                ['goodSleep', '睡眠尚可', Moon],
+              ] as const
+            ).map(([key, label, Icon]) => {
+              const active = todayCheckin[key]
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={action.busy}
+                  onClick={() => void toggleCheckin(key)}
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-sage bg-sage-light text-sage'
+                      : 'border-line bg-canvas text-muted hover:bg-sage-light/50'
+                  }`}
+                >
+                  {active ? <Check size={16} /> : <Icon size={16} />}
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+          {data.dailyCheckins
+            .slice()
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 7)
+            .map(d => (
+              <p key={d.id} className="mt-3 text-sm text-muted">
+                {d.id} ·{' '}
+                {[d.exercise && '运动 20 分钟', d.lowCaffeine && '少咖啡因', d.goodSleep && '睡眠尚可']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             ))}
-          </ol>
-        ) : (
-          <p className="text-sm text-muted">还没有记录。</p>
-        )}
+        </details>
       </Card>
 
       <GlassButton
@@ -264,10 +270,12 @@ export function EvidenceView({
             <Button
               variant="secondary"
               onClick={() =>
-                void Promise.resolve().then(() => navigator.clipboard.writeText(reportText)).then(
-                  () => setCopyMessage('已复制'),
-                  () => setCopyMessage('复制失败，请使用下载'),
-                )
+                void Promise.resolve()
+                  .then(() => navigator.clipboard.writeText(reportText))
+                  .then(
+                    () => setCopyMessage('已复制'),
+                    () => setCopyMessage('复制失败，请使用下载'),
+                  )
               }
             >
               复制

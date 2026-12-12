@@ -32,8 +32,8 @@ const PracticeView = lazy(() => import('./features/PracticeView').then((m) => ({
 
 const TAB_OPTIONS = [
   { value: 'home' as Tab, label: '此刻', icon: <Waves strokeWidth={1.8} /> },
-  { value: 'practice' as Tab, label: '练习', icon: <Compass strokeWidth={1.8} /> },
-  { value: 'evidence' as Tab, label: '记录', icon: <ChartNoAxesColumnIncreasing strokeWidth={1.8} /> },
+  { value: 'practice' as Tab, label: '向前', icon: <Compass strokeWidth={1.8} /> },
+  { value: 'evidence' as Tab, label: '回望', icon: <ChartNoAxesColumnIncreasing strokeWidth={1.8} /> },
 ] as const
 
 const HOME_MODE_OPTIONS = [
@@ -71,7 +71,6 @@ export default function App() {
   const showAmbience = tab === 'home' || acuteMode !== null
   const cfg = getAmbience(ambience)
   const darkAtmosphere = showAmbience && cfg.dark
-  const summary = computeEvidenceSummary(data)
 
   // Keep root background, theme attributes, and Liquid Glass WebGL luminance in sync with dark mindscapes
   useEffect(() => {
@@ -226,7 +225,12 @@ export default function App() {
         {storageError && <Feedback message="无法开启本地存储，记录可能无法保存。" />}
 
         {tab === 'home' && homeSection === 'breath' && (
-          <HomeView minutes={minutes} setMinutes={setMinutes} ambience={ambience} soundEnabled={settings.soundEnabled} />
+          <HomeView
+            minutes={minutes}
+            setMinutes={setMinutes}
+            ambience={ambience}
+            soundEnabled={settings.soundEnabled}
+          />
         )}
 
         <Suspense
@@ -242,7 +246,7 @@ export default function App() {
 
           {tab === 'practice' && <PracticeView data={data} settings={settings} />}
 
-          {tab === 'evidence' && <EvidenceView data={data} summary={summary} settings={settings} />}
+          {tab === 'evidence' && <EvidenceView data={data} summary={computeEvidenceSummary(data)} settings={settings} />}
         </Suspense>
       </main>
 

@@ -4,7 +4,7 @@ import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { AMBIENCE_THEMES } from '../domain/ambience'
 import type { AmbienceTheme, AppSettings } from '../domain/types'
 import { db, resetLocalData } from '../storage/db'
-import { clearThoughtDraft } from '../storage/drafts'
+import { clearAllThoughtDrafts } from '../storage/drafts'
 import { decryptString, encryptString, exportAllData, importAllData } from '../storage/backup'
 import { Button, Feedback, ModalSheet, downloadText, inputClass } from './primitives'
 
@@ -236,7 +236,7 @@ export function SettingsModal({
                       await importAllData(
                         selected.encrypted ? await decryptString(selected.text, password) : selected.text,
                       )
-                      clearThoughtDraft()
+                      clearAllThoughtDrafts()
                       onReplace()
                       const restored = await db.settings.get('app')
                       if (restored) setDraft({ ...restored, ambience: restored.ambience ?? 'mist' })
@@ -284,7 +284,7 @@ export function SettingsModal({
             onClick={() =>
               void perform(async () => {
                 await resetLocalData()
-                clearThoughtDraft()
+                clearAllThoughtDrafts()
                 onReplace()
                 onClose()
               })

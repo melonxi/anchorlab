@@ -1,3 +1,4 @@
+import type { Direction, DailyStep, Reflection } from '../domain/forward'
 import Dexie, { type Table } from 'dexie'
 import type {
   AppSettings,
@@ -25,6 +26,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 export class AnchorLabDB extends Dexie {
+  directions!: Table<Direction, string>
+  dailySteps!: Table<DailyStep, string>
+  reflections!: Table<Reflection, string>
   waveSessions!: Table<WaveSession, string>
   copingCards!: Table<CopingCard, string>
   worries!: Table<WorryItem, string>
@@ -61,6 +65,11 @@ export class AnchorLabDB extends Dexie {
       dailyCheckins: 'id,createdAt',
       settings: 'id',
     })
+    this.version(3).stores({
+      directions: 'id',
+      dailySteps: 'id,createdAt',
+      reflections: 'id,createdAt,kind',
+    })
   }
 }
 
@@ -88,6 +97,9 @@ export function getEvidence(database = db): Promise<EvidenceData> {
   return database.transaction(
     'r',
     [
+      database.directions,
+      database.dailySteps,
+      database.reflections,
       database.waveSessions,
       database.worries,
       database.thoughtRecords,
@@ -98,6 +110,9 @@ export function getEvidence(database = db): Promise<EvidenceData> {
       database.dailyCheckins,
     ],
     async () => ({
+      directions: await database.directions.toArray(),
+      dailySteps: await database.dailySteps.toArray(),
+      reflections: await database.reflections.toArray(),
       waveSessions: await database.waveSessions.toArray(),
       worries: await database.worries.toArray(),
       thoughtRecords: await database.thoughtRecords.toArray(),

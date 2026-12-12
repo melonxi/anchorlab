@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearThoughtDraft, loadThoughtDraft, saveThoughtDraft, type ThoughtDraftFields } from '../drafts'
+import {
+  clearAllThoughtDrafts,
+  clearThoughtDraft,
+  loadThoughtDraft,
+  saveThoughtDraft,
+  type ThoughtDraftFields,
+} from '../drafts'
 
 const emptyDraft: ThoughtDraftFields = {
   situation: '',
@@ -40,4 +46,18 @@ describe('thought record local draft persistence', () => {
     clearThoughtDraft()
     expect(loadThoughtDraft()).toBeNull()
   })
+})
+
+it('clears scoped drafts on a full reset without disturbing other local storage', () => {
+  const draft = { ...emptyDraft, situation: '会议' }
+  localStorage.setItem('other-app', 'untouched')
+  saveThoughtDraft(1, draft)
+  saveThoughtDraft(1, draft, 'cycle:c1')
+  saveThoughtDraft(1, draft, 'worry:w1')
+  clearAllThoughtDrafts()
+  expect(loadThoughtDraft()).toBeNull()
+  expect(loadThoughtDraft('cycle:c1')).toBeNull()
+  expect(loadThoughtDraft('worry:w1')).toBeNull()
+  expect(localStorage.getItem('other-app')).toBe('untouched')
+  localStorage.removeItem('other-app')
 })

@@ -1,100 +1,130 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Cloud, PenLine, Footprints } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
-import type { AppSettings, EvidenceData } from '../domain/types'
+import type { AppSettings, EvidenceData, WorryItem, ExposureStep, ExposureLadder } from '../domain/types'
+import { choose, type DailyStep } from '../domain/forward'
+import { todayKey } from '../domain/evidence'
 import { db } from '../storage/db'
-import { useAppStore } from '../store/useAppStore'
+import { useAppStore, type PracticeSection } from '../store/useAppStore'
 import { WorryBox } from './worry-lab/WorryBox'
-import { ThoughtRecordFlow } from './worry-lab/ThoughtRecordFlow'
 import { CopingCards } from './anchor/CopingCards'
 import { ExposureSection } from './exposure/ExposureSection'
 import { SafetyBehaviorSection } from './exposure/SafetyBehaviorSection'
+import { ForwardHome } from './forward/ForwardHome'
+import { Explore } from './forward/Explore'
+import './forward/forward.css'
 
-const sections = [
-  ['worry', '担忧寄存', '稍后再想', Cloud],
-  ['thought', '梳理想法', '核对事实', PenLine],
-  ['exposure', '行动练习', '尝试小步骤', Footprints],
-] as const
+const titles = {
+  overview: '向前',
+  worry: '担忧时间',
+  thought: '内心对话',
+  exposure: '勇气阶梯',
+  accept: '接纳练习',
+  cycle: '认识自己',
+  cards: '我的支持卡',
+}
 
-export function PracticeView({
-  data,
-  settings,
-}: {
-  data: EvidenceData
-  settings: AppSettings
-}) {
-  const { practiceSection, go, immersive } = useAppStore()
-  const [thoughtTab, setThoughtTab] = useState<'record' | 'coping'>('record')
+export function PracticeView({ data, settings }: { data: EvidenceData; settings: AppSettings }) {
+  const { practiceSection: page, go, immersive, cycleId } = useAppStore()
   const [exposureTab, setExposureTab] = useState<'ladders' | 'safety'>('ladders')
+  const seed = data.reflections.find(r => r.id === cycleId)?.cycle?.[1]
+  const [worry, setWorry] = useState<WorryItem>()
+  const [step, select] = useState<DailyStep>()
   const cards = useLiveQuery(() => db.copingCards.orderBy('createdAt').reverse().toArray(), []) ?? []
-
+  function open(next: PracticeSection, item?: WorryItem, daily?: DailyStep) {
+    setWorry(item)
+    select(daily)
+    setExposureTab('ladders')
+    go('practice', next)
+  }
+  function home() {
+    open('overview')
+  }
+  async function pin(ladder: ExposureLadder, s: ExposureStep) {
+    const dir = data.directions.find(d => d.id === ladder.directionId && !d.hidden)
+    await db.dailySteps.put(
+      choose(todayKey(), {
+        text: s.text,
+        source: 'ladder',
+        stepId: s.id,
+        ladderId: ladder.id,
+        direction: dir?.title,
+        directionId: dir?.id,
+      }),
+    )
+    home()
+  }
+  if (page === 'overview')
+    return (
+      <ForwardHome
+        data={data}
+        worryTime={settings.worryTime}
+        open={open}
+        start={daily => open('exposure', undefined, daily)}
+      />
+    )
   return (
     <>
       {!immersive && (
-        <>
-          <h1 className="text-2xl font-semibold">练习</h1>
-          <nav aria-label="练习模块" className="practice-nav">
-            {sections.map(([key, title, detail, Icon]) => (
-              <button key={key} onClick={() => go('practice', key)} aria-pressed={practiceSection === key}>
-                <Icon size={23} strokeWidth={1.65} />
-                <span>{title}</span>
-                <small>{detail}</small>
-              </button>
-            ))}
-          </nav>
-        </>
+        <header className="f-head">
+          <button type="button" onClick={home}>
+            <ChevronLeft size={18} />
+            向前
+          </button>
+          <h1>{titles[page]}</h1>
+        </header>
       )}
-
-      {practiceSection === 'worry' && <WorryBox items={data.worries} settings={settings} />}
-
-      {practiceSection === 'thought' && (
+      {page === 'worry' && (
+        <WorryBox
+          pin={async item => {
+            if (!item.nextStep) return
+            await db.dailySteps.put(choose(todayKey(), { source: 'worry', text: item.nextStep, worryId: item.id }))
+            home()
+          }}
+          items={data.worries}
+          settings={settings}
+          explore={(mode, item) => open(mode, item)}
+        />
+      )}
+      {(page === 'thought' || page === 'cycle' || page === 'accept') && (
+        <Explore
+          key={cycleId ?? page}
+          mode={page}
+          seed={seed}
+          cycleId={cycleId}
+          discuss={id => go('practice', 'thought', id)}
+          data={data}
+          worry={worry}
+          close={home}
+        />
+      )}
+      {page === 'cards' && <CopingCards cards={cards} />}
+      {page === 'exposure' && (
         <>
-          <div className="flex">
+          {!immersive && !step && (
             <GlassTabs
-              aria-label="梳理想法工具"
+              aria-label="勇气阶梯工具"
               size="md"
-              value={thoughtTab}
-              onValueChange={setThoughtTab}
+              value={exposureTab}
+              onValueChange={setExposureTab}
               options={[
-                { value: 'record', label: '思维记录' },
-                { value: 'coping', label: '应对卡' },
+                { value: 'ladders', label: '我的阶梯' },
+                { value: 'safety', label: '减少反复确认' },
               ]}
               className="border border-white/75 bg-white/55 shadow-[0_6px_20px_rgba(24,52,46,0.06)] backdrop-blur-md"
-              highlightClassName="bg-white shadow-sm"
+              highlightClassName="bg-white/95"
             />
-          </div>
-          {thoughtTab === 'record' ? (
-            <ThoughtRecordFlow records={data.thoughtRecords} />
-          ) : (
-            <CopingCards cards={cards} />
-          )}
-        </>
-      )}
-
-      {practiceSection === 'exposure' && (
-        <>
-          {!immersive && (
-            <div className="flex">
-              <GlassTabs
-                aria-label="行动练习工具"
-                size="md"
-                value={exposureTab}
-                onValueChange={setExposureTab}
-                options={[
-                  { value: 'ladders', label: '暴露练习' },
-                  { value: 'safety', label: '减少反复确认' },
-                ]}
-                className="border border-white/75 bg-white/55 shadow-[0_6px_20px_rgba(24,52,46,0.06)] backdrop-blur-md"
-                highlightClassName="bg-white shadow-sm"
-              />
-            </div>
           )}
           {exposureTab === 'ladders' ? (
             <ExposureSection
               ladders={data.exposureLadders}
               behaviors={data.safetyBehaviors}
               trials={data.exposureTrials}
+              daily={step}
+              onPin={pin}
+              onHome={home}
+              direction={data.directions.find(d => !d.hidden)}
             />
           ) : (
             <SafetyBehaviorSection items={data.safetyBehaviors} />
