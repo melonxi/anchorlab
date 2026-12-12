@@ -1,3 +1,4 @@
+import { MistGlass } from './MistGlass'
 import { useEffect, useRef } from 'react'
 import { getAmbience } from '../domain/ambience'
 import type { AmbienceTheme } from '../domain/types'
@@ -13,7 +14,7 @@ export function AmbienceBackground({ theme }: { theme: AmbienceTheme }) {
     >
       {theme === 'spotlight' && <SpotlightCone />}
       {theme === 'night' && <MoonHaze />}
-      {theme !== 'mist' && <AmbientCanvas key={theme} theme={theme} />}
+      {theme === 'mist' ? <MistGlass /> : <AmbientCanvas key={theme} theme={theme} />}
     </div>
   )
 }
