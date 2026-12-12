@@ -1,3 +1,4 @@
+import { enableAudio } from '../../audio/synth'
 import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
@@ -33,6 +34,7 @@ export function AnchorView({ settings, minutes }: { settings: AppSettings; minut
             soundEnabled={settings.soundEnabled}
             hasBreath={hasBreath}
             onSwitchBreath={() => {
+              if (!hasBreath && settings.soundEnabled) enableAudio()
               setHasBreath(true)
               openAcute('breath')
             }}

@@ -48,10 +48,8 @@ it('syncs airflow with the remaining breath and stops on pause, mute and exit', 
   const { unmount } = render(
     <WaveRider settings={DEFAULT_SETTINGS} minutes={1} onDone={vi.fn()} onSwitchGrounding={vi.fn()} />,
   )
-  act(() => tick((now = 2000)))
-  expect(play).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByLabelText('开启呼吸声'))
-  expect(play).toHaveBeenLastCalledWith('inhale', 4, 0.5)
+  expect(play).toHaveBeenCalledWith('inhale', 4, 0)
+  expect(screen.getByLabelText('关闭呼吸声').getAttribute('aria-pressed')).toBe('true')
   act(() => tick((now = 3000)))
   expect(play).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByText('暂停'))
@@ -65,6 +63,20 @@ it('syncs airflow with the remaining breath and stops on pause, mute and exit', 
   fireEvent.click(screen.getByLabelText('开启呼吸声'))
   unmount()
   expect(stop).toHaveBeenCalledTimes(4)
+})
+
+it('respects global mute when starting a breathing session', () => {
+  const play = vi.spyOn(audio, 'playAirflow')
+  render(
+    <WaveRider
+      settings={{ ...DEFAULT_SETTINGS, soundEnabled: false }}
+      minutes={1}
+      onDone={vi.fn()}
+      onSwitchGrounding={vi.fn()}
+    />,
+  )
+  expect(play).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText('关闭呼吸声')).toBeNull()
 })
 
 it('fills the orb continuously through both inhales, holds, and empties on release', () => {
@@ -82,4 +94,22 @@ it('fills the orb continuously through both inhales, holds, and empties on relea
   expect(at(3, 'sigh')).toBeCloseTo(0.875)
   expect(at(3.5, 'sigh')).toBe(1)
   expect(at(10, 'sigh')).toBe(0)
+})
+
+it('fades the entire progress ring in and out with the air volume', () => {
+  let tick: FrameRequestCallback
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+    tick = fn
+    return 1
+  })
+  const { container } = render(
+    <WaveRider settings={DEFAULT_SETTINGS} minutes={1} onDone={vi.fn()} onSwitchGrounding={vi.fn()} />,
+  )
+  const ring = container.querySelector('circle[stroke-dasharray]')!.parentElement!
+  expect(ring.getAttribute('opacity')).toBe('0')
+  for (const [time, expected] of [[2000, 0.5], [4000, 1], [7000, 0.5], [10000, 0]]) {
+    act(() => tick(time))
+    expect(Number(ring.getAttribute('opacity'))).toBeCloseTo(expected)
+  }
 })

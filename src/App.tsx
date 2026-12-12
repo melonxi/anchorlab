@@ -226,7 +226,7 @@ export default function App() {
         {storageError && <Feedback message="无法开启本地存储，记录可能无法保存。" />}
 
         {tab === 'home' && homeSection === 'breath' && (
-          <HomeView minutes={minutes} setMinutes={setMinutes} ambience={ambience} />
+          <HomeView minutes={minutes} setMinutes={setMinutes} ambience={ambience} soundEnabled={settings.soundEnabled} />
         )}
 
         <Suspense

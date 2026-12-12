@@ -61,7 +61,7 @@ export function WaveRider({
   const [startWall] = useState(() => Date.now())
   const [paused, setPaused] = useState(false)
   const limit = minutes ? minutes * 60 : Infinity
-  const [sound, setSound] = useState(false)
+  const [sound, setSound] = useState(true)
 
   const [elapsed, setElapsed] = useState(0)
   const [cycleElapsed, setCycleElapsed] = useState(0)
@@ -174,19 +174,20 @@ export function WaveRider({
               style={{ background: cfg.haloInner, transform: `scale(${scale * 1.03})` }}
             />
             <div
-              className="relative z-10 flex size-44 flex-col items-center justify-center rounded-full text-white ring-1 ring-white/30 will-change-transform"
+              className="relative z-10 flex size-44 flex-col items-center justify-center rounded-full text-white will-change-transform"
               style={{ background: cfg.orbBg, boxShadow: cfg.orbShadow, transform: `scale(${scale})` }}
             >
               <BreathAir color={cfg.accentText} volume={volume} flow={flow} />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[3%] rounded-full border-t border-white/55"
+                className="pointer-events-none absolute inset-[3%] rounded-full"
                 style={{ background: 'linear-gradient(155deg, rgba(255,255,255,0.34), transparent 46%)' }}
               />
               {showRingAndTimer && (
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 176 176"
+                  opacity={volume}
                   className="pointer-events-none absolute inset-0 size-full -rotate-90"
                 >
                   <circle
@@ -280,7 +281,10 @@ export function WaveRider({
               size="md"
               tint={cfg.dark ? 0.2 : 0.4}
               className="w-full"
-              onClick={() => setPaused((p) => !p)}
+              onClick={() => {
+                if (paused && sound && settings.soundEnabled) enableAudio()
+                setPaused((p) => !p)
+              }}
             >
               {paused ? '继续' : '暂停'}
             </GlassButton>

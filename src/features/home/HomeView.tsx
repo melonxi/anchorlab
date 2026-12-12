@@ -1,3 +1,4 @@
+import { enableAudio } from '../../audio/synth'
 import { useState } from 'react'
 import { PenLine, Timer, Play } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
@@ -18,10 +19,12 @@ const DURATION_OPTIONS = [
 
 export function HomeView({
   ambience,
+  soundEnabled,
   minutes,
   setMinutes,
 }: {
   ambience: AmbienceTheme
+  soundEnabled: boolean
   minutes: number
   setMinutes: (minutes: number) => void
 }) {
@@ -35,7 +38,10 @@ export function HomeView({
           type="button"
           className="start-orb"
           style={{ background: cfg.orbBg, boxShadow: cfg.orbShadow }}
-          onClick={() => openAcute('breath')}
+          onClick={() => {
+            if (soundEnabled) enableAudio()
+            openAcute('breath')
+          }}
         >
           <Play size={28} fill="currentColor" strokeWidth={1.2} />
           开始呼吸

@@ -1,4 +1,5 @@
-import { MistGlass } from './MistGlass'
+import { Snowfall } from './Snowfall'
+import { DriftingMist } from './DriftingMist'
 import { useEffect, useRef } from 'react'
 import { getAmbience } from '../domain/ambience'
 import type { AmbienceTheme } from '../domain/types'
@@ -14,7 +15,13 @@ export function AmbienceBackground({ theme }: { theme: AmbienceTheme }) {
     >
       {theme === 'spotlight' && <SpotlightCone />}
       {theme === 'night' && <MoonHaze />}
-      {theme === 'mist' ? <MistGlass /> : <AmbientCanvas key={theme} theme={theme} />}
+      {theme === 'mist' ? (
+        <DriftingMist />
+      ) : theme === 'snow' ? (
+        <Snowfall />
+      ) : (
+        <AmbientCanvas key={theme} theme={theme} />
+      )}
     </div>
   )
 }
@@ -79,28 +86,6 @@ function AmbientCanvas({ theme }: { theme: AmbienceTheme }) {
     resize()
     window.addEventListener('resize', resize)
 
-    const flakes = Array.from({ length: 74 }, (_, i) => {
-      const layer = i % 3
-      const r =
-        layer === 0 ? 1.1 + Math.random() * 1.1 : layer === 1 ? 2.1 + Math.random() * 1.6 : 3.8 + Math.random() * 2.8
-      return {
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r,
-        layer,
-        speedY: layer === 0 ? 10 + Math.random() * 9 : layer === 1 ? 18 + Math.random() * 13 : 26 + Math.random() * 16,
-        swayAmp: layer === 0 ? 8 + Math.random() * 10 : 14 + Math.random() * 18,
-        swayFreq: 0.35 + Math.random() * 0.45,
-        phase: Math.random() * Math.PI * 2,
-        alpha:
-          layer === 0
-            ? 0.38 + Math.random() * 0.25
-            : layer === 1
-              ? 0.58 + Math.random() * 0.28
-              : 0.32 + Math.random() * 0.24,
-      }
-    })
-
     const motes = Array.from({ length: 38 }, () => ({
       x: width * (0.2 + Math.random() * 0.6),
       y: height * (0.08 + Math.random() * 0.78),
@@ -131,32 +116,7 @@ function AmbientCanvas({ theme }: { theme: AmbienceTheme }) {
 
       ctx.clearRect(0, 0, width, height)
 
-      if (theme === 'snow') {
-        for (const f of flakes) {
-          if (!reduced) {
-            f.y += f.speedY * dt
-            if (f.y - f.r > height) {
-              f.y = -f.r * 2
-              f.x = Math.random() * width
-            }
-          }
-          const drawX = f.x + Math.sin(t * f.swayFreq + f.phase) * f.swayAmp
-          if (f.layer === 2) {
-            const grad = ctx.createRadialGradient(drawX, f.y, 0, drawX, f.y, f.r)
-            grad.addColorStop(0, `rgba(255, 255, 255, ${f.alpha})`)
-            grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
-            ctx.fillStyle = grad
-            ctx.beginPath()
-            ctx.arc(drawX, f.y, f.r, 0, Math.PI * 2)
-            ctx.fill()
-          } else {
-            ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`
-            ctx.beginPath()
-            ctx.arc(drawX, f.y, f.r, 0, Math.PI * 2)
-            ctx.fill()
-          }
-        }
-      } else if (theme === 'spotlight') {
+      if (theme === 'spotlight') {
         const cx = width / 2
         for (const m of motes) {
           if (!reduced) {

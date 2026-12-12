@@ -478,10 +478,12 @@ summary {
   }
 }
 
-.mist-glass {
-  background: url('./morning-lake.svg') center / 100% 100% no-repeat;
+/* A muted teal sky becomes visible where the air has cleared. */
+.mist-sky {
+  background: radial-gradient(ellipse at 77% 19%, #f6e4bf, transparent 52%),
+    linear-gradient(156deg, #679d96, #8eb5ac 58%, #a8bdb4);
 }
-.mist-still:has(.breath-home, .breathing) {
+.mist-gestures:has(.breath-home, .breathing) {
   touch-action: pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
