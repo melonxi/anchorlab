@@ -1,4 +1,5 @@
 import type { Direction, DailyStep, Reflection } from './forward'
+import type { AnxietyProfileId } from './anxietyProfile'
 export interface WaveSample {
   offsetSec: number
   level: number
@@ -142,6 +143,7 @@ export interface AppSettings {
   ambience?: AmbienceTheme
   level4Cue?: string
   worryNotifyEnabled?: boolean
+  anxietyProfiles?: AnxietyProfileId[]
 }
 
 export interface EvidenceData {

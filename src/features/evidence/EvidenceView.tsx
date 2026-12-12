@@ -1,7 +1,5 @@
-import { Stories } from './Stories'
 import { useState } from 'react'
-import { ArrowUpRight, Check, Coffee, Dumbbell, Moon } from 'lucide-react'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { ArrowRight, ArrowUpRight, Check, Coffee, Dumbbell, Moon } from 'lucide-react'
 import {
   computeEvidenceSummary,
   formatNumber,
@@ -10,16 +8,11 @@ import {
 } from '../../domain/evidence'
 import type { AppSettings, DailyBodyCheckin, EvidenceData } from '../../domain/types'
 import { db } from '../../storage/db'
-import {
-  Button,
-  Card,
-  Feedback,
-  ModalSheet,
-  SectionHeader,
-  downloadText,
-  inputClass,
-  useAction,
-} from '../../ui/primitives'
+import { useAppStore } from '../../store/useAppStore'
+import { Button, Feedback, ModalSheet, downloadText, inputClass, useAction } from '../../ui/primitives'
+import { ReviewMotif } from './ReviewMotif'
+import { Stories } from './Stories'
+import './review.css'
 
 export function EvidenceView({
   data,
@@ -34,6 +27,7 @@ export function EvidenceView({
   const [copyMessage, setCopyMessage] = useState('')
   const [editingCue, setEditingCue] = useState(false)
   const [cueDraft, setCueDraft] = useState(settings.level4Cue ?? '')
+  const go = useAppStore(s => s.go)
   const action = useAction()
   const reportText = report ? generateTherapistReportMarkdown(data, s) : ''
 
@@ -64,133 +58,185 @@ export function EvidenceView({
     if (ok) setEditingCue(false)
   }
 
-  const stat = (label: string, n: number | null, unit = '') => (
-    <div className="min-w-0 rounded-xl bg-canvas p-3">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="tabular mt-1 text-lg font-semibold">
-        {formatNumber(n)}
-        <span className="ml-0.5 text-xs text-muted">{n !== null && unit}</span>
-      </p>
-    </div>
-  )
+  const weeklyTotal = s.weeklyRelaxationCount + s.weeklyExposureCount + s.weeklyThoughtCount
+  const totalEntries = s.courageMilestones.length
+  const betterThanExpected = s.catastropheDidNotHappenCount + s.milderCount
+  const totalResisted = data.safetyBehaviors.reduce((sum, item) => sum + item.resistedCount, 0)
 
-  const bar = (label: string, n: number | null, color: string) => (
-    <div>
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted">{label}</span>
-        <span className="tabular font-semibold">{n === null ? '—' : `${formatNumber(n, 0)}%`}</span>
-      </div>
-      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-canvas">
-        <div className={`h-full rounded-full ${color}`} style={{ width: `${n ?? 0}%` }} />
-      </div>
-    </div>
-  )
+  const heroSub =
+    betterThanExpected > 0
+      ? `在 ${s.totalPredictions} 次担忧预测里，有 ${betterThanExpected} 次没有发生或比预期更轻。`
+      : totalResisted > 0
+        ? `已经累计延迟了 ${totalResisted} 次反复确认的冲动。`
+        : totalEntries > 0
+          ? '不需要每天都完美，每一次停下来照看自己都在慢慢累积。'
+          : '你在「此刻」的放松、在「向前」写下的念头与尝试，都会安安静静地留在这里。'
 
   return (
-    <>
-      <SectionHeader title="回望" info="记录保存在当前浏览器，可在设置中备份。" />
-      {!!(s.weeklyRelaxationCount || s.weeklyExposureCount || s.weeklyThoughtCount) && (
-        <Card className="space-y-3">
-          <h2 className="font-semibold">这一周</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {stat('呼吸与放松', s.weeklyRelaxationCount, '次')}
-            {stat('阶梯与实验', s.weeklyExposureCount, '次')}
-            {stat('内心对话', s.weeklyThoughtCount, '次')}
-          </div>
-        </Card>
-      )}
-
-      <Stories rows={s.courageMilestones} />
-      <h2 className="text-lg font-semibold">看见自己的模式</h2>
-      <Card className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">我开始紧张时</h2>
-          {!editingCue && (
-            <button
-              type="button"
-              onClick={() => {
-                setCueDraft(settings.level4Cue ?? '')
-                setEditingCue(true)
-              }}
-              className="text-xs font-medium text-sage hover:underline"
-            >
-              {settings.level4Cue ? '修改' : '写下信号'}
-            </button>
-          )}
+    <section className="review" aria-label="回望">
+      <header className="r-head">
+        <div>
+          <h1>回望</h1>
+          <p className="r-head-sub">记录仅保存在这台设备，可在设置中备份</p>
         </div>
-        {editingCue ? (
-          <form className="space-y-2.5" onSubmit={e => void saveLevel4Cue(e)}>
-            <input
-              autoFocus
-              className={inputClass}
-              aria-label="最早察觉的变化"
-              placeholder="例如：肩膀发紧、心跳加快、开始想搜症状…"
-              maxLength={200}
-              value={cueDraft}
-              onChange={e => setCueDraft(e.target.value)}
-            />
-            <div className="flex gap-2">
-              <Button type="submit" className="min-h-9 px-3 text-xs" disabled={action.busy}>
-                保存
-              </Button>
-              <Button variant="ghost" className="min-h-9 px-3 text-xs" onClick={() => setEditingCue(false)}>
-                取消
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <p className="text-xs leading-5 text-muted">
-            {settings.level4Cue ? settings.level4Cue : '你最先注意到哪些身体变化或念头？'}
-          </p>
+        {totalEntries > 0 && (
+          <button
+            type="button"
+            className="r-export-pill"
+            onClick={() => {
+              setReport(true)
+              setCopyMessage('')
+            }}
+          >
+            <span>导出复盘</span>
+            <ArrowUpRight size={14} />
+          </button>
         )}
-      </Card>
+      </header>
+
+      <article className="r-hero">
+        <div className="r-hero-top">
+          <span className="r-eyebrow">
+            {totalEntries === 0 ? '刚刚起步' : weeklyTotal > 0 ? '这一周' : '走过的痕迹'}
+          </span>
+          <h2 className="r-serif">
+            {totalEntries === 0
+              ? '每一段慢慢变稳的路，都是从一件很小的事开始的。'
+              : weeklyTotal > 0
+                ? `这一周，你陪自己练习了 ${weeklyTotal} 次。`
+                : `至今，已经留存了 ${totalEntries} 段练习与觉察。`}
+          </h2>
+          <p>{heroSub}</p>
+        </div>
+
+        {weeklyTotal > 0 && (
+          <div className="r-week-strip">
+            <div className="r-week-item">
+              <span>呼吸与放松</span>
+              <strong className="tabular">
+                {s.weeklyRelaxationCount}
+                <small>次</small>
+              </strong>
+            </div>
+            <div className="r-week-item">
+              <span>阶梯与尝试</span>
+              <strong className="tabular">
+                {s.weeklyExposureCount}
+                <small>次</small>
+              </strong>
+            </div>
+            <div className="r-week-item">
+              <span>念头与对话</span>
+              <strong className="tabular">
+                {s.weeklyThoughtCount}
+                <small>次</small>
+              </strong>
+            </div>
+          </div>
+        )}
+
+        <ReviewMotif empty={totalEntries === 0} />
+
+        {totalEntries === 0 && (
+          <div className="r-hero-cta">
+            <Button variant="secondary" className="w-full" onClick={() => go('practice')}>
+              去向前看看 <ArrowRight size={15} />
+            </Button>
+          </div>
+        )}
+      </article>
 
       {s.totalPredictions > 0 && (
-        <Card className="space-y-4">
-          <h2 className="text-base font-semibold">预测与结果 · {s.totalPredictions} 条</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {stat('如预期发生', s.happenedCopedCount, '条')}
-            {stat('还不能判断', s.unclearCount, '条')}
-            {stat('未发生', s.catastropheDidNotHappenCount, '条')}
-            {stat('比预期轻', s.milderCount, '条')}
+        <section className="r-card" data-tone="mist" aria-label="预测与现实对比">
+          <div className="r-card-head">
+            <h2 className="r-serif">大脑的预测，和真正发生的事</h2>
+            <small>共 {s.totalPredictions} 次</small>
           </div>
 
           {s.pairedCount > 0 && (
-            <div className="space-y-2.5 rounded-xl border border-line p-3">
-              <p className="text-xs text-muted">暴露实验对比（{s.pairedCount} 次）</p>
-              {bar('平均预测概率', s.pairedPredictedProbability, 'bg-mist')}
-              {bar('实际按预期发生', s.pairedOccurrenceRate, 'bg-sage')}
+            <div className="r-compare-box">
+              <div className="r-bar-row">
+                <div className="r-bar-meta">
+                  <span>平均预计会发生（{s.pairedCount} 次实验）</span>
+                  <b className="tabular">
+                    {s.pairedPredictedProbability === null ? '—' : `${formatNumber(s.pairedPredictedProbability, 0)}%`}
+                  </b>
+                </div>
+                <div className="r-bar-track">
+                  <div
+                    className="r-bar-fill bg-mist"
+                    style={{ width: `${s.pairedPredictedProbability ?? 0}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="r-bar-row">
+                <div className="r-bar-meta">
+                  <span>实际按预期发生</span>
+                  <b className="tabular">
+                    {s.pairedOccurrenceRate === null ? '—' : `${formatNumber(s.pairedOccurrenceRate, 0)}%`}
+                  </b>
+                </div>
+                <div className="r-bar-track">
+                  <div
+                    className="r-bar-fill bg-sage"
+                    style={{ width: `${s.pairedOccurrenceRate ?? 0}%` }}
+                  />
+                </div>
+              </div>
             </div>
           )}
-        </Card>
+
+          <div className="r-outcome-grid">
+            <div className="r-outcome-cell">
+              <span>未发生</span>
+              <strong className="tabular">{s.catastropheDidNotHappenCount}</strong>
+            </div>
+            <div className="r-outcome-cell">
+              <span>比预期轻</span>
+              <strong className="tabular">{s.milderCount}</strong>
+            </div>
+            <div className="r-outcome-cell">
+              <span>如预期发生</span>
+              <strong className="tabular">{s.happenedCopedCount}</strong>
+            </div>
+            <div className="r-outcome-cell">
+              <span>还不能判断</span>
+              <strong className="tabular">{s.unclearCount}</strong>
+            </div>
+          </div>
+        </section>
       )}
 
+      <Stories rows={s.courageMilestones} hideWhenEmpty />
+
       {(s.topDistortions.length > 0 || s.topVoices.length > 0) && (
-        <Card className="space-y-3">
-          <h2 className="text-base font-semibold">想法与内心声音</h2>
+        <section className="r-card" data-tone="sand" aria-label="反复出现的声音与想法">
+          <div className="r-card-head">
+            <h2 className="r-serif">反复出现的声音与想法</h2>
+          </div>
+
           {s.topVoices.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="r-voices">
               {s.topVoices.map(v => (
-                <span
-                  key={v.id}
-                  className="rounded-full bg-earth-light px-2.5 py-1 text-xs font-medium text-[#7b5230]"
-                >
+                <span key={v.id} className="r-voice-chip">
                   {v.name} · {v.count} 次
                 </span>
               ))}
             </div>
           )}
+
           {s.topDistortions.length > 0 && (
-            <div className="space-y-2">
+            <div className="r-distortions">
               {s.topDistortions.map(d => (
-                <div key={d.id}>
-                  <p className="flex justify-between gap-2 text-xs text-muted">
+                <div key={d.id} className="r-bar-row">
+                  <div className="r-bar-meta">
                     <span>{d.name}</span>
-                    <span>{d.count} 次</span>
-                  </p>
-                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-canvas">
+                    <b className="tabular">{d.count} 次</b>
+                  </div>
+                  <div className="r-bar-track">
                     <div
-                      className="h-full rounded-full bg-mist"
+                      className="r-bar-fill bg-[#a66a35]"
                       style={{ width: `${(100 * d.count) / s.topDistortions[0].count}%` }}
                     />
                   </div>
@@ -198,14 +244,60 @@ export function EvidenceView({
               ))}
             </div>
           )}
-        </Card>
+        </section>
       )}
 
-      <Card>
+      <section className="r-card" aria-label="自我观察簿">
+        <div className="r-note-section">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="r-serif text-[17px] font-medium text-ink">我开始紧张时的早期信号</h2>
+            {!editingCue && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCueDraft(settings.level4Cue ?? '')
+                  setEditingCue(true)
+                }}
+                className="text-xs font-medium text-sage hover:underline"
+              >
+                {settings.level4Cue ? '修改' : '写下信号'}
+              </button>
+            )}
+          </div>
+
+          {editingCue ? (
+            <form className="space-y-2.5" onSubmit={e => void saveLevel4Cue(e)}>
+              <input
+                autoFocus
+                className={inputClass}
+                aria-label="最早察觉的变化"
+                placeholder="例如：肩膀发紧、心跳加快、开始想搜症状…"
+                maxLength={200}
+                value={cueDraft}
+                onChange={e => setCueDraft(e.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button type="submit" className="min-h-9 px-3.5 text-xs" disabled={action.busy}>
+                  保存
+                </Button>
+                <Button variant="ghost" className="min-h-9 px-3 text-xs" onClick={() => setEditingCue(false)}>
+                  取消
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <p className="text-sm leading-6 text-muted">
+              {settings.level4Cue ? settings.level4Cue : '留意一下，紧张刚冒头时，身体或念头最先出现哪些变化？'}
+            </p>
+          )}
+        </div>
+
+        <div className="r-note-divider" />
+
         <details>
-          <summary className="font-semibold">生活背景 · 今天的状态</summary>
-          <p className="my-3 text-sm text-muted">按需记下运动、咖啡因与睡眠，方便日后对照。</p>
-          <div className="grid grid-cols-3 gap-2">
+          <summary className="text-sm font-medium text-ink">生活背景 · 运动、咖啡因与睡眠</summary>
+          <p className="my-3 text-xs leading-5 text-muted">按需随手记一下今天的身体底子，不是打卡任务，方便日后对照波动。</p>
+          <div className="r-checkin-grid">
             {(
               [
                 ['exercise', '运动 20 分钟', Dumbbell],
@@ -221,45 +313,32 @@ export function EvidenceView({
                   aria-pressed={active}
                   disabled={action.busy}
                   onClick={() => void toggleCheckin(key)}
-                  className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-sage bg-sage-light text-sage'
-                      : 'border-line bg-canvas text-muted hover:bg-sage-light/50'
-                  }`}
+                  className="r-checkin-btn"
                 >
                   {active ? <Check size={16} /> : <Icon size={16} />}
-                  {label}
+                  <span>{label}</span>
                 </button>
               )
             })}
           </div>
-          {data.dailyCheckins
-            .slice()
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .slice(0, 7)
-            .map(d => (
-              <p key={d.id} className="mt-3 text-sm text-muted">
-                {d.id} ·{' '}
-                {[d.exercise && '运动 20 分钟', d.lowCaffeine && '少咖啡因', d.goodSleep && '睡眠尚可']
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            ))}
+          {data.dailyCheckins.length > 0 && (
+            <div className="r-checkin-log">
+              {data.dailyCheckins
+                .slice()
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .slice(0, 7)
+                .map(d => (
+                  <p key={d.id}>
+                    {d.id} ·{' '}
+                    {[d.exercise && '运动 20 分钟', d.lowCaffeine && '少咖啡因', d.goodSleep && '睡眠尚可']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                ))}
+            </div>
+          )}
         </details>
-      </Card>
-
-      <GlassButton
-        size="lg"
-        tint={0.42}
-        icon={<ArrowUpRight />}
-        className="w-full"
-        onClick={() => {
-          setReport(true)
-          setCopyMessage('')
-        }}
-      >
-        导出复盘报告
-      </GlassButton>
+      </section>
 
       {report && (
         <ModalSheet title="复盘报告" onClose={() => setReport(false)}>
@@ -290,6 +369,6 @@ export function EvidenceView({
           </pre>
         </ModalSheet>
       )}
-    </>
+    </section>
   )
 }

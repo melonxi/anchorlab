@@ -45,7 +45,6 @@ const HOME_MODE_OPTIONS = [
 const SCENE_OPTIONS = AMBIENCE_THEMES.map((t) => ({
   value: t.id,
   label: t.name,
-  detail: t.mood,
 }))
 
 export default function App() {

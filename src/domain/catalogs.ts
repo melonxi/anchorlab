@@ -1,3 +1,4 @@
+import type { AnxietyProfileId } from './anxietyProfile'
 import type { InnerVoiceId } from './types'
 
 export const ANXIETY_SCALE: readonly { level: number; label: string; hint: string }[] = [
@@ -52,36 +53,86 @@ export const DEFAULT_COPING_CARDS = SUPPORT_CARD_LINES.map((lines, i) => ({
   createdAt: i,
 }))
 
-/** Starter exposure ladders using unified 0–10 Bourne Anxiety Scale */
-export const EXPOSURE_TEMPLATES = [
+/** Starter exposure ladders using unified 0–10 Bourne Anxiety Scale (Ch. 3 & Ch. 7) */
+export interface ExposureTemplate {
+  id: string
+  title: string
+  guided: boolean
+  profiles: readonly AnxietyProfileId[]
+  steps: readonly { text: string; targetSuds: number }[]
+}
+
+export const EXPOSURE_TEMPLATES: readonly ExposureTemplate[] = [
   {
     id: 'social',
     title: '社交表达阶梯',
     guided: false,
+    profiles: ['social', 'general'],
     steps: [
-      { text: '向熟悉的人打声招呼', targetSuds: 3 },
-      { text: '向熟悉的人问一个小问题', targetSuds: 4 },
-      { text: '在低风险对话中表达一个偏好', targetSuds: 5 },
-      { text: '在熟悉的小组里补充一句话', targetSuds: 7 },
-      { text: '在常去的小组里分享一个简短意见', targetSuds: 8 },
+      { text: '向熟悉的人微笑并打声招呼', targetSuds: 2 },
+      { text: '向熟悉的人问一个小问题', targetSuds: 3 },
+      { text: '在轻松对话中表达一个个人偏好', targetSuds: 5 },
+      { text: '在熟悉的小组里补充一句简短意见', targetSuds: 6 },
+      { text: '在常去的小组里做 1–2 分钟分享', targetSuds: 8 },
+    ],
+  },
+  {
+    id: 'meeting',
+    title: '会议与当众发言阶梯',
+    guided: false,
+    profiles: ['social'],
+    steps: [
+      { text: '在小会里先专注听完 15 分钟，不提前退场', targetSuds: 2 },
+      { text: '提前写好一句要点，在 5 人以内的小会里说出来', targetSuds: 4 },
+      { text: '在熟悉同事的会议中主动提出一个问题', targetSuds: 6 },
+      { text: '对着熟悉的小组做 3 分钟简短汇报', targetSuds: 7 },
+      { text: '在较大场合按要点完成一次 5 分钟发言', targetSuds: 9 },
     ],
   },
   {
     id: 'transit',
     title: '地铁与公共空间阶梯',
     guided: false,
+    profiles: ['agoraphobia', 'phobia'],
     steps: [
-      { text: '在熟悉车站的入口附近待一会儿', targetSuds: 3 },
-      { text: '在非高峰时段进站后按计划离开', targetSuds: 4 },
-      { text: '在非高峰时段坐一站', targetSuds: 5 },
-      { text: '在熟悉的路线坐两站', targetSuds: 7 },
-      { text: '试一段短程换乘，并按日常节奏出行', targetSuds: 8 },
+      { text: '在熟悉车站入口附近停留 2 分钟', targetSuds: 2 },
+      { text: '在非高峰时段进站后停留 3 分钟再离开', targetSuds: 4 },
+      { text: '在非高峰时段坐一站熟悉路线', targetSuds: 5 },
+      { text: '在熟悉路线独自坐两到三站', targetSuds: 7 },
+      { text: '完成一次短程换乘并按日常节奏出行', targetSuds: 8 },
+    ],
+  },
+  {
+    id: 'store',
+    title: '超市与独自外出阶梯',
+    guided: false,
+    profiles: ['agoraphobia'],
+    steps: [
+      { text: '走到家附近便利店门口停留 1 分钟', targetSuds: 2 },
+      { text: '走进店内停留 2 分钟，不买东西也允许离开', targetSuds: 3 },
+      { text: '独自挑 1 件小商品并走自助/快捷结账', targetSuds: 5 },
+      { text: '在超市逛 5 分钟并买 2–3 件日用品', targetSuds: 7 },
+      { text: '在人稍多时独自排队完成一次完整购物', targetSuds: 8 },
+    ],
+  },
+  {
+    id: 'elevator',
+    title: '电梯与密闭空间阶梯',
+    guided: false,
+    profiles: ['phobia', 'agoraphobia'],
+    steps: [
+      { text: '站在电梯门外观察几趟电梯起落', targetSuds: 2 },
+      { text: '走进静止的电梯停留 15 秒再走出来', targetSuds: 3 },
+      { text: '在有人陪伴下乘电梯上下 1–2 层', targetSuds: 5 },
+      { text: '独自乘电梯上下 2 层，出口处可先约好熟人', targetSuds: 7 },
+      { text: '按日常需要独自乘电梯到达目标楼层', targetSuds: 8 },
     ],
   },
   {
     id: 'sensations',
     title: '躯体感觉 · 专业陪同规划',
     guided: true,
+    profiles: ['panic', 'agoraphobia'],
     steps: [
       { text: '写下担心的身体感觉', targetSuds: 2 },
       { text: '记录它自然出现时的情境，不刻意诱发', targetSuds: 4 },
@@ -92,13 +143,26 @@ export const EXPOSURE_TEMPLATES = [
   },
 ]
 
+export const SAFETY_BEHAVIORS_BY_PROFILE: Record<'ocd' | 'worry', readonly string[]> = {
+  ocd: [
+    '出门前反复回头检查门锁、电源或燃气',
+    '已经洗干净后仍忍不住再洗一次手',
+    '反复回忆刚才有没有做错或遗漏某件小事',
+    '为了彻底放心，把同一段文字/数字反复核对多遍',
+    '把已确认过的日常事务再次向家人求证',
+  ],
+  worry: [
+    '对已评估过、无变化的身体感觉反复搜索症状',
+    '为同一件小事反复向熟人或伴侣求安慰',
+    '因焦虑而频繁刷新消息看对方是否回复',
+    '在非关键发言前反复背稿超过三遍',
+    '反复查看邮件、账单或日程确认有没有出错',
+  ],
+}
+
 export const COMMON_SAFETY_BEHAVIORS = [
-  '对已评估过、无变化的躯体感觉重复搜索',
-  '为同一件小事反复向熟人求确认',
-  '只因紧张而反复查看低风险消息',
-  '在非重要发言前反复背稿超过三遍',
-  '对已完成的日常小事反复回头检查',
-  '发消息后频繁刷新看对方是否回复',
+  ...SAFETY_BEHAVIORS_BY_PROFILE.worry.slice(0, 3),
+  ...SAFETY_BEHAVIORS_BY_PROFILE.ocd.slice(0, 3),
 ]
 
 export type PmrRegionId =

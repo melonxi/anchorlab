@@ -1,0 +1,483 @@
+/* Refined stationery craft for 「回望」, matching SupportMotif & Forward */
+.review {
+  max-width: 472px;
+  margin-inline: auto;
+  padding: 2px 2px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.r-serif {
+  font-family: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+}
+
+/* Header */
+.r-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+
+.r-head h1 {
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #1c3a36;
+  line-height: 1.2;
+}
+
+.r-head-sub {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: #5d736c;
+}
+
+.r-export-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(255, 254, 250, 0.82);
+  box-shadow:
+    0 4px 14px -8px #1f3c3730,
+    inset 0 0 0 1px #ffffffcc;
+  color: #265951;
+  font-size: 13px;
+  font-weight: 500;
+  flex: none;
+  transition: background-color 0.16s ease;
+}
+
+.r-export-pill:hover {
+  background: #ffffff;
+}
+
+/* Warm Narrative Hero Card */
+.r-hero {
+  --paper: #fcfdf8;
+  --tint: #dfeee6;
+  --ink: #1d433b;
+  --accent: #387966;
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(166deg, var(--paper) 22%, var(--tint));
+  color: var(--ink);
+  box-shadow:
+    0 16px 38px -20px #1e3e3742,
+    inset 0 0 0 1px #ffffffbd;
+}
+
+.r-hero-top {
+  padding: 22px 24px 6px;
+}
+
+.r-eyebrow {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.r-hero-top h2 {
+  margin-top: 10px;
+  font-size: clamp(20px, 5.2vw, 24px);
+  font-weight: 550;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.r-hero-top p {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #546c65;
+}
+
+.r-week-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 22px 6px;
+}
+
+.r-week-item {
+  padding: 11px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+.r-week-item span {
+  display: block;
+  font-size: 11.5px;
+  color: #587069;
+}
+
+.r-week-item strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1c423a;
+}
+
+.r-week-item small {
+  margin-left: 2px;
+  font-size: 11.5px;
+  font-weight: 450;
+  color: #5d746d;
+}
+
+.r-hero-cta {
+  padding: 4px 22px 18px;
+}
+
+.r-motif {
+  display: block;
+  width: 100%;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+/* Stationery Section Cards */
+.r-card {
+  --paper: #fffdf8;
+  --tint: #f2f6f2;
+  --ink: #1e3e38;
+  --accent: #387665;
+  border-radius: 26px;
+  padding: 20px 22px;
+  background: linear-gradient(166deg, var(--paper) 26%, var(--tint));
+  color: var(--ink);
+  box-shadow:
+    0 14px 34px -20px #1e3d3638,
+    inset 0 0 0 1px #ffffffc4;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.r-card[data-tone='mist'] {
+  --paper: #fbfdfd;
+  --tint: #e1eef4;
+  --ink: #203e4f;
+  --accent: #447590;
+}
+
+.r-card[data-tone='sand'] {
+  --paper: #fffdf8;
+  --tint: #f6ead8;
+  --ink: #553b27;
+  --accent: #a66a35;
+}
+
+.r-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.r-card-head h2 {
+  font-size: 19px;
+  font-weight: 560;
+  letter-spacing: 0.025em;
+  color: var(--ink);
+}
+
+.r-card-head small {
+  font-size: 12px;
+  color: #5c736c;
+}
+
+/* Prediction vs Reality Evidence */
+.r-compare-box {
+  padding: 15px 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.74);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.r-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.r-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #4b6572;
+}
+
+.r-bar-meta b {
+  color: #1f3d4d;
+  font-weight: 600;
+}
+
+.r-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(45, 86, 104, 0.1);
+  overflow: hidden;
+}
+
+.r-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.r-outcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.r-outcome-cell {
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.68);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.r-outcome-cell span {
+  font-size: 12.5px;
+  color: #4f6772;
+}
+
+.r-outcome-cell strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f3f4e;
+}
+
+/* Timeline / Stories */
+.r-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.r-filter-pill {
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: #4b655e;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(38, 101, 93, 0.1);
+  transition: all 0.16s ease;
+}
+
+.r-filter-pill:hover {
+  background: #ffffff;
+}
+
+.r-filter-pill[aria-pressed='true'] {
+  background: #26655d;
+  border-color: #26655d;
+  color: #ffffff;
+  font-weight: 560;
+}
+
+.r-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.r-entry {
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.88);
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+
+.r-entry summary {
+  list-style: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.r-entry summary::-webkit-details-marker {
+  display: none;
+}
+
+.r-entry-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.r-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e1efe9;
+  color: #246056;
+  flex: none;
+}
+
+.r-tag[data-group='想法'],
+.r-tag[data-group='接纳'] {
+  background: #e2eef4;
+  color: #346078;
+}
+
+.r-tag[data-group='担忧'],
+.r-tag[data-group='循环'] {
+  background: #f5e9d9;
+  color: #84552c;
+}
+
+.r-entry-name {
+  font-size: 14.5px;
+  font-weight: 560;
+  color: #1c3a35;
+  line-height: 1.5;
+}
+
+.r-entry-date {
+  flex: none;
+  font-size: 12px;
+  color: #6a8079;
+  padding-top: 2px;
+}
+
+.r-entry-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(30, 62, 56, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.r-field small {
+  display: block;
+  font-size: 11.5px;
+  color: #627871;
+  margin-bottom: 2px;
+}
+
+.r-field p {
+  font-size: 14px;
+  line-height: 1.65;
+  color: #1f3e38;
+  white-space: pre-wrap;
+}
+
+.r-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* Patterns & Self-Observation */
+.r-voices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.r-voice-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #6b4628;
+}
+
+.r-distortions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.r-note-section {
+  padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.r-note-divider {
+  height: 1px;
+  background: rgba(30, 62, 56, 0.08);
+  margin: 2px 0;
+}
+
+.r-checkin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.r-checkin-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 10px 6px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(38, 101, 93, 0.1);
+  font-size: 12px;
+  font-weight: 500;
+  color: #4f6760;
+  transition: all 0.16s ease;
+}
+
+.r-checkin-btn[aria-pressed='true'] {
+  background: #d9ece4;
+  border-color: #2f7264;
+  color: #18443b;
+  font-weight: 600;
+}
+
+.r-checkin-log {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #5b726b;
+}
+
+@media (max-width: 440px) {
+  .r-hero-top {
+    padding: 18px 20px 4px;
+  }
+  .r-week-strip {
+    padding: 12px 18px 4px;
+  }
+  .r-card {
+    padding: 18px;
+  }
+}

@@ -1,4 +1,5 @@
 import { PocketNote } from '../anchor/CopingCards'
+import type { AnxietyProfileId } from '../../domain/anxietyProfile'
 import type { DailyStep, Direction } from '../../domain/forward'
 import { todayKey } from '../../domain/evidence'
 import { useEffect, useState } from 'react'
@@ -73,12 +74,13 @@ export function ExposureSection({
   trials,
   daily,
   direction,
-  onPin,
+  profiles,
   onHome,
 }: {
   daily?: DailyStep
   direction?: Direction
-  onPin: (ladder: ExposureLadder, step: ExposureStep) => Promise<void>
+  profiles?: AnxietyProfileId[]
+  onPin?: (ladder: ExposureLadder, step: ExposureStep) => Promise<void>
   onHome: () => void
   ladders: ExposureLadder[]
   behaviors: SafetyBehaviorItem[]
@@ -91,10 +93,17 @@ export function ExposureSection({
   })
   const [title, setTitle] = useState('')
   const [custom, setCustom] = useState(false)
+  const [showAllTemplates, setShowAllTemplates] = useState(false)
   const [deletingTrial, setDeletingTrial] = useState<string | null>(null)
   const action = useAction()
   const setImmersive = useAppStore(s => s.setImmersive)
   const copingCards = useLiveQuery(() => db.copingCards.orderBy('createdAt').reverse().toArray(), []) ?? []
+
+  const matchedTemplates =
+    profiles && profiles.length > 0
+      ? EXPOSURE_TEMPLATES.filter(t => t.profiles.some(p => profiles.includes(p)))
+      : EXPOSURE_TEMPLATES
+  const visibleTemplates = showAllTemplates || !matchedTemplates.length ? EXPOSURE_TEMPLATES : matchedTemplates
 
   async function create(name: string, steps: ExposureStep[], guided = false) {
     if (
@@ -126,15 +135,19 @@ export function ExposureSection({
   }
 
   return (
-    <>
-      <Card className="space-y-3">
+    <section className="f-tool-stack" aria-label="勇气阶梯">
+      <div className="f-tool-intro">
+        <p>把害怕的场景拆成从易到难的台阶，从 2–4 级温和起步。若中途太吃力，允许先暂停稳住再回来。</p>
+      </div>
+
+      <div className="f-paper-panel space-y-3">
         <div className="flex flex-wrap gap-2">
-          <Button className="flex-1" onClick={() => setTarget({})}>
-            验证一个预测
-          </Button>
-          <Button variant="secondary" onClick={() => setCustom(c => !c)}>
+          <Button className="flex-1" onClick={() => setCustom(c => !c)}>
             <Plus size={16} />
             新建勇气阶梯
+          </Button>
+          <Button variant="secondary" onClick={() => setTarget({})}>
+            单次验证预测
           </Button>
         </div>
 
@@ -146,44 +159,59 @@ export function ExposureSection({
               if (title.trim()) void create(title.trim(), [])
             }}
           >
-            <Field label="阶梯名称" value={title} onChange={setTitle} maxLength={80} />
+            <Field label="阶梯名称" placeholder="例如：小组发言、独自坐地铁" value={title} onChange={setTitle} maxLength={80} />
             <Button type="submit" disabled={!title.trim() || action.busy}>
-              创建
+              创建阶梯
             </Button>
           </form>
         )}
 
         <details className="pt-1" open={ladders.length === 0}>
-          <summary className="text-xs font-semibold text-muted">从示例开始</summary>
-          <div className="mt-2 space-y-1.5">
-            {EXPOSURE_TEMPLATES.map(t => (
-              <button
-                key={t.id}
-                type="button"
-                disabled={action.busy || ladders.some(l => l.title === t.title)}
-                onClick={() =>
-                  void create(
-                    t.title,
-                    t.steps.map(s => row(s.text, s.targetSuds)),
-                    t.guided,
-                  )
-                }
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2 text-left text-sm font-medium hover:bg-sage-light disabled:opacity-50"
-              >
-                {t.title}
-                <ArrowUpRight className="shrink-0 text-sage" size={16} />
-              </button>
-            ))}
+          <summary className="text-xs font-semibold text-muted">
+            {profiles?.length && !showAllTemplates ? '适合你的参考阶梯' : '从示例阶梯开始'}
+          </summary>
+          <div className="f-example-list mt-2.5">
+            {visibleTemplates.map(t => {
+              const exists = ladders.some(l => l.title === t.title)
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={action.busy || exists}
+                  onClick={() =>
+                    void create(
+                      t.title,
+                      t.steps.map(s => row(s.text, s.targetSuds)),
+                      t.guided,
+                    )
+                  }
+                >
+                  <span>{t.title}</span>
+                  <small className="inline-flex items-center gap-1">
+                    {exists ? '已添加' : '使用'}
+                    {!exists && <ArrowUpRight size={14} />}
+                  </small>
+                </button>
+              )
+            })}
           </div>
+          {matchedTemplates.length > 0 && matchedTemplates.length < EXPOSURE_TEMPLATES.length && (
+            <button
+              type="button"
+              className="mt-2 text-xs text-sage hover:underline"
+              onClick={() => setShowAllTemplates(v => !v)}
+            >
+              {showAllTemplates ? '只看适合我的示例' : '查看全部示例阶梯'}
+            </button>
+          )}
         </details>
         <Feedback message={action.error} />
-      </Card>
+      </div>
 
       {[...ladders]
         .sort((a, b) => b.createdAt - a.createdAt)
         .map(l => (
           <LadderCard
-            onPin={onPin}
             direction={direction}
             key={l.id}
             ladder={l}
@@ -192,13 +220,13 @@ export function ExposureSection({
         ))}
 
       {trials.length > 0 && (
-        <Card className="space-y-2.5">
-          <h2 className="text-base font-semibold">最近暴露记录</h2>
+        <div className="f-paper-panel space-y-2.5">
+          <h2 className="f-serif text-lg font-medium text-ink">最近练习回顾</h2>
           {[...trials]
             .sort((a, b) => b.createdAt - a.createdAt)
             .slice(0, 6)
             .map(t => (
-              <details key={t.id} className="space-y-1.5 rounded-xl border border-line p-3 text-sm">
+              <details key={t.id} className="space-y-1.5 rounded-2xl bg-white/75 p-3.5 text-sm">
                 <summary className="break-words font-medium">
                   {t.task}
                   <span className="block text-xs text-muted">
@@ -250,20 +278,18 @@ export function ExposureSection({
                 </div>
               </details>
             ))}
-        </Card>
+        </div>
       )}
-    </>
+    </section>
   )
 }
 
 function LadderCard({
   ladder,
   onTrial,
-  onPin,
   direction,
 }: {
   direction?: Direction
-  onPin: (l: ExposureLadder, s: ExposureStep) => Promise<void>
   ladder: ExposureLadder
   onTrial: (step: ExposureStep) => void
 }) {
@@ -277,7 +303,7 @@ function LadderCard({
   const action = useAction()
 
   return (
-    <Card className="space-y-3">
+    <article className="f-stationery-card" data-tone="sand">
       <div className="flex items-start justify-between gap-2">
         {renaming ? (
           <form
@@ -384,34 +410,32 @@ function LadderCard({
         .map((s, i) => {
           const level10 = normalizeAnxiety10(s.targetSuds)
           return (
-            <div key={s.id} className="space-y-2 rounded-xl border border-line p-3">
+            <div key={s.id} className="f-ladder-step">
               <div className="flex items-start gap-2.5">
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sage-light text-xs font-bold text-sage">
-                  {i + 1}
+                <span
+                  className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                    s.completedCount > 0 ? 'bg-sage text-white' : 'bg-sage-light text-sage'
+                  }`}
+                >
+                  {s.completedCount > 0 ? '✓' : i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm">{s.text}</p>
+                  <p className="break-words text-sm font-medium text-ink">{s.text}</p>
                   {!ladder.guided && (
                     <p className="mt-0.5 text-xs text-muted">
-                      预期焦虑 {level10} / 10 · 已练 {s.completedCount} 次
+                      预期紧张 {level10} / 10{s.completedCount > 0 ? ` · 已尝试 ${s.completedCount} 次` : ''}
                     </p>
                   )}
                 </div>
               </div>
               {!ladder.guided && (
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => onTrial(s)}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" className="min-h-9 px-3.5 text-xs" onClick={() => onTrial(s)}>
                     开始尝试
                   </Button>
                   <Button
                     variant="ghost"
-                    disabled={action.busy}
-                    onClick={() => void action.run(() => onPin(ladder, s))}
-                  >
-                    选作今天的一步
-                  </Button>
-                  <Button
-                    variant="ghost"
+                    className="min-h-9 px-2.5 text-xs"
                     disabled={action.busy}
                     onClick={() => {
                       if (deletingStep !== s.id) setDeletingStep(s.id)
@@ -426,7 +450,7 @@ function LadderCard({
                     {deletingStep === s.id ? '确认删除' : '删除'}
                   </Button>
                   {deletingStep === s.id && (
-                    <Button variant="ghost" onClick={() => setDeletingStep(null)}>
+                    <Button variant="ghost" className="min-h-9 px-2.5 text-xs" onClick={() => setDeletingStep(null)}>
                       保留
                     </Button>
                   )}
@@ -471,7 +495,7 @@ function LadderCard({
           </Button>
         ))}
       <Feedback message={action.error} />
-    </Card>
+    </article>
   )
 }
 

@@ -1,14 +1,31 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
-import { COMMON_SAFETY_BEHAVIORS } from '../../domain/catalogs'
+import { Check, Clock, Plus, Trash2 } from 'lucide-react'
+import type { AnxietyProfileId } from '../../domain/anxietyProfile'
+import { COMMON_SAFETY_BEHAVIORS, SAFETY_BEHAVIORS_BY_PROFILE } from '../../domain/catalogs'
 import type { SafetyBehaviorItem } from '../../domain/types'
 import { db } from '../../storage/db'
-import { Button, Card, Feedback, Field, clock, inputClass, useAction, useElapsed } from '../../ui/primitives'
+import { Button, Feedback, Field, clock, useAction, useElapsed } from '../../ui/primitives'
 
-export function SafetyBehaviorSection({ items }: { items: SafetyBehaviorItem[] }) {
+const DELAY_PRESETS = [3, 5, 10, 15, 30] as const
+
+function examplesFor(profiles?: AnxietyProfileId[]) {
+  if (profiles?.includes('ocd')) return SAFETY_BEHAVIORS_BY_PROFILE.ocd
+  if (profiles?.includes('worry')) return SAFETY_BEHAVIORS_BY_PROFILE.worry
+  return COMMON_SAFETY_BEHAVIORS
+}
+
+export function SafetyBehaviorSection({
+  items,
+  profiles,
+}: {
+  items: SafetyBehaviorItem[]
+  profiles?: AnxietyProfileId[]
+}) {
+  const [adding, setAdding] = useState(items.length === 0)
   const [text, setText] = useState('')
-  const [delay, setDelay] = useState(15)
+  const [delay, setDelay] = useState(5)
   const action = useAction()
+  const examples = examplesFor(profiles)
 
   async function add(label: string) {
     if (!label.trim() || delay < 1 || delay > 60) return
@@ -24,61 +41,108 @@ export function SafetyBehaviorSection({ items }: { items: SafetyBehaviorItem[] }
       )
     ) {
       setText('')
+      setAdding(false)
     }
   }
 
   return (
-    <>
-      <Card className="space-y-3">
-        <p className="text-sm text-muted">选择已经确认过、仍想反复检查的日常小事。保留必要的安全检查和医疗照护。</p>
-        <form
-          className="space-y-3"
-          onSubmit={e => {
-            e.preventDefault()
-            void add(text)
-          }}
-        >
-          <Field label="想减少的重复行为" value={text} onChange={setText} maxLength={250} />
-          <label className="flex items-center gap-3 text-sm">
-            延后（分钟）
-            <input
-              className={`${inputClass} ml-auto max-w-24`}
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={delay}
-              onChange={e => setDelay(e.target.valueAsNumber || 0)}
-            />
-          </label>
-          <Button type="submit" className="w-full" disabled={!text.trim() || delay < 1 || delay > 60 || action.busy}>
-            添加到清单
-          </Button>
-        </form>
-
-        <details className="pt-1">
-          <summary className="text-xs font-semibold text-muted">查看例子</summary>
-          <div className="mt-2 grid gap-1.5">
-            {COMMON_SAFETY_BEHAVIORS.map(x => (
-              <Button
-                key={x}
-                variant="secondary"
-                disabled={action.busy || items.some(i => i.text === x) || delay < 1 || delay > 60}
-                onClick={() => void add(x)}
-              >
-                {x}
-              </Button>
-            ))}
-          </div>
-        </details>
-        <Feedback message={action.error} />
-      </Card>
+    <section className="f-tool-stack" aria-label="延迟反复确认">
+      <div className="f-tool-intro">
+        <p>
+          不去立刻确认时，不安通常会先升起，停留片刻后自然回落。挑一件已经确认过的小事，先练习等几分钟。
+        </p>
+        <small>保留真正必要的安全检查与医疗照护。</small>
+      </div>
 
       {items.map(item => (
         <SafetyCard key={item.id} item={item} />
       ))}
-    </>
+
+      {adding ? (
+        <div className="f-paper-panel space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="f-serif text-lg font-medium text-ink">添加想延迟的确认行为</h2>
+            {items.length > 0 && (
+              <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => setAdding(false)}>
+                收起
+              </button>
+            )}
+          </div>
+
+          <form
+            className="space-y-4"
+            onSubmit={e => {
+              e.preventDefault()
+              void add(text)
+            }}
+          >
+            <Field
+              label="忍不住想反复做的小事"
+              placeholder={examples[0]}
+              value={text}
+              onChange={setText}
+              maxLength={250}
+            />
+
+            <div className="space-y-2">
+              <span className="block text-sm font-medium text-ink">先尝试延迟多久？</span>
+              <div className="f-voice-row" role="group" aria-label="延迟时长">
+                {DELAY_PRESETS.map(min => (
+                  <button
+                    key={min}
+                    type="button"
+                    className="f-voice-pill"
+                    aria-pressed={delay === min}
+                    onClick={() => setDelay(min)}
+                  >
+                    {min} 分钟
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Button type="submit" className="w-full" disabled={!text.trim() || action.busy}>
+              加入练习清单
+            </Button>
+          </form>
+
+          <div className="space-y-2 pt-1">
+            <p className="text-xs font-medium text-muted">常见例子（点击直接加入）</p>
+            <div className="f-example-list">
+              {examples.map(x => {
+                const exists = items.some(i => i.text === x)
+                return (
+                  <button
+                    key={x}
+                    type="button"
+                    disabled={action.busy || exists}
+                    onClick={() => void add(x)}
+                  >
+                    <span>{x}</span>
+                    <small>{exists ? '已在清单' : '+ 加入'}</small>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <Feedback message={action.error} />
+        </div>
+      ) : (
+        <Button variant="secondary" className="w-full" onClick={() => setAdding(true)}>
+          <Plus size={16} />
+          添加想延迟的确认行为
+        </Button>
+      )}
+    </section>
   )
+}
+
+function urgeCue(elapsed: number, totalSec: number) {
+  if (elapsed >= totalSec) return '延迟时间到了。你刚刚让大脑亲身体验到：不立刻确认，也能安全度过。'
+  const ratio = elapsed / Math.max(1, totalSec)
+  if (ratio < 0.35) return '冲动正在上升，这是完全正常的。先不急着去确认，陪这阵不安待一会儿。'
+  if (ratio < 0.8) return '你正在练习带着一点点不确定停留。不安不需要被立刻消除，它自己会慢慢变化。'
+  return '快到时间了，轻轻留意一下：那股「必须马上去确认」的紧迫感有没有松动一点？'
 }
 
 function SafetyCard({ item }: { item: SafetyBehaviorItem }) {
@@ -86,7 +150,8 @@ function SafetyCard({ item }: { item: SafetyBehaviorItem }) {
   const [message, setMessage] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const elapsed = useElapsed(start)
-  const left = Math.max(0, item.delayMin * 60 - Math.floor(elapsed))
+  const totalSec = item.delayMin * 60
+  const left = Math.max(0, totalSec - Math.floor(elapsed))
   const action = useAction()
 
   async function record() {
@@ -104,31 +169,31 @@ function SafetyCard({ item }: { item: SafetyBehaviorItem }) {
       )
     ) {
       setStart(null)
-      setMessage('已记录 +1')
+      setMessage('已记下这次成功延迟')
     }
   }
 
   return (
-    <Card className="space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="break-words text-sm font-semibold">{item.text}</h3>
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="rounded-lg bg-sage-light px-2 py-0.5 text-xs font-semibold text-sage">
-            {item.resistedCount} 次
-          </span>
-          <button
-            type="button"
-            aria-label="删除安全行为"
-            onClick={() => setConfirmDelete(v => !v)}
-            className="grid size-8 place-items-center rounded-lg text-muted hover:bg-earth-light hover:text-[#8b572a]"
-          >
-            <Trash2 size={14} />
-          </button>
+    <article className="f-stationery-card" data-tone={start === null ? 'sand' : 'sage'}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="f-serif break-words text-[17px] font-medium leading-relaxed text-ink">{item.text}</h3>
+          <p className="mt-1 text-xs text-muted">
+            每次先延迟 {item.delayMin} 分钟 · 已做到 {item.resistedCount} 次
+          </p>
         </div>
+        <button
+          type="button"
+          aria-label="删除安全行为"
+          onClick={() => setConfirmDelete(v => !v)}
+          className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-[#8b572a]"
+        >
+          <Trash2 size={14} />
+        </button>
       </div>
 
       {confirmDelete && (
-        <div className="flex items-center justify-between rounded-xl bg-earth-light px-3 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-2xl bg-white/75 px-3.5 py-2.5 text-xs">
           <span>确认删除这条记录？</span>
           <div className="flex gap-1.5">
             <Button
@@ -147,34 +212,44 @@ function SafetyCard({ item }: { item: SafetyBehaviorItem }) {
       )}
 
       {start === null ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button
-            variant="secondary"
+            className="flex-1"
             onClick={() => {
               setStart(Date.now())
               setMessage('')
             }}
           >
-            延后 {item.delayMin} 分钟
+            <Clock size={15} />
+            开始延迟 {item.delayMin} 分钟
           </Button>
-          <Button variant="ghost" disabled={action.busy} onClick={() => void record()}>
+          <Button variant="secondary" disabled={action.busy} onClick={() => void record()}>
+            <Check size={15} />
             刚忍住 +1
           </Button>
         </div>
       ) : (
-        <div className="space-y-2">
-          <p className="tabular text-xl font-semibold text-sage">{left ? clock(left) : '时间到了'}</p>
+        <div className="f-urge-stage">
+          <div className="f-urge-timer">
+            <span className="f-body-ring" aria-hidden="true" />
+            <p className="tabular text-3xl font-semibold tracking-tight text-sage">
+              {left ? clock(left) : '时间到了'}
+            </p>
+          </div>
+          <p className="text-center text-sm leading-6 text-ink/85">{urgeCue(elapsed, totalSec)}</p>
           <div className="flex gap-2">
-            <Button disabled={action.busy} onClick={() => void record()}>
-              记下这次
+            <Button className="flex-1" disabled={action.busy} onClick={() => void record()}>
+              <Check size={15} />
+              {left === 0 ? '记下这次延迟' : '冲动松动了，记下这次'}
             </Button>
             <Button variant="ghost" onClick={() => setStart(null)}>
-              停止
+              先停下
             </Button>
           </div>
         </div>
       )}
+
       <Feedback message={action.error || message} />
-    </Card>
+    </article>
   )
 }

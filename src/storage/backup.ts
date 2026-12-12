@@ -1,3 +1,4 @@
+import { ANXIETY_PROFILE_IDS } from '../domain/anxietyProfile'
 import { kinds } from '../domain/forward'
 import { getPmrSequence } from '../domain/pmr'
 import { db } from './db'
@@ -57,7 +58,11 @@ function validate(key: Key, x: unknown): x is Obj {
       bool(x.soundEnabled) &&
       optional(x.ambience, v => one(v, 'mist', 'snow', 'ocean', 'spotlight', 'night')) &&
       optional(x.level4Cue, text) &&
-      optional(x.worryNotifyEnabled, bool)
+      optional(x.worryNotifyEnabled, bool) &&
+      optional(
+        x.anxietyProfiles,
+        v => Array.isArray(v) && v.length <= 2 && arr(v, item => one(item, ...ANXIETY_PROFILE_IDS)),
+      )
     )
   }
   if (!num(x.createdAt)) return false
@@ -164,6 +169,8 @@ export async function exportAllData(database = db) {
   )
 }
 
+const legacyOptionalKeys = new Set<string>(['dailyCheckins', 'directions', 'dailySteps', 'reflections'])
+
 export async function importAllData(payload: unknown, database = db) {
   const parsed: unknown = typeof payload === 'string' ? JSON.parse(payload) : payload
   if (
@@ -177,8 +184,8 @@ export async function importAllData(payload: unknown, database = db) {
   }
   const data = parsed.data
   for (const key of keys) {
-    // Allow legacy v1 backups without dailyCheckins
-    const rows = key === 'dailyCheckins' && data[key] === undefined ? [] : data[key]
+    // Allow legacy v1 backups without tables added in later revisions
+    const rows = legacyOptionalKeys.has(key) && data[key] === undefined ? [] : data[key]
     if (
       !Array.isArray(rows) ||
       !rows.every(row => validate(key, row)) ||
@@ -193,7 +200,7 @@ export async function importAllData(payload: unknown, database = db) {
   await database.transaction('rw', tables, async () => {
     for (const table of tables) {
       const rows =
-        table.name === 'dailyCheckins' && data[table.name] === undefined ? [] : (data[table.name] as Obj[])
+        legacyOptionalKeys.has(table.name) && data[table.name] === undefined ? [] : (data[table.name] as Obj[])
       await table.clear()
       await table.bulkAdd(rows)
     }

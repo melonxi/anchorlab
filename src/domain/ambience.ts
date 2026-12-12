@@ -3,7 +3,6 @@ import type { AmbienceTheme } from './types'
 export interface AmbienceConfig {
   id: AmbienceTheme
   name: string
-  mood: string
   dark: boolean
   /** Full-viewport background gradient */
   bg: string
@@ -25,7 +24,6 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
   {
     id: 'mist',
     name: '晨雾',
-    mood: '温润清晨',
     dark: false,
     bg: 'radial-gradient(ellipse at 76% 26%, #fffaf0cc, transparent 58%), linear-gradient(165deg, #c5dcd3, #e8efea 48%, #f5f2ea)',
     swatch: 'linear-gradient(145deg, #cde0d5 0%, #f5f3ec 100%)',
@@ -38,7 +36,6 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
   {
     id: 'snow',
     name: '落雪',
-    mood: '冬日静雪',
     dark: false,
     bg: 'linear-gradient(180deg, #dde6ee 0%, #eaf0f4 48%, #f3f6f8 100%)',
     swatch: 'linear-gradient(155deg, #cad8e5 0%, #eef3f7 100%)',
@@ -51,7 +48,6 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
   {
     id: 'ocean',
     name: '海浪',
-    mood: '潮汐起落',
     dark: false,
     bg: 'linear-gradient(180deg, #e5f0f2 0%, #d8e8ec 54%, #c7dde2 100%)',
     swatch: 'linear-gradient(160deg, #e3f0f2 0%, #a5c6ce 100%)',
@@ -64,7 +60,6 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
   {
     id: 'spotlight',
     name: '聚光',
-    mood: '温暖微光',
     dark: true,
     bg: 'radial-gradient(ellipse at 50% 18%, #2e2922 0%, #191816 54%, #111110 100%)',
     swatch: 'radial-gradient(circle at 50% 25%, #75634b 0%, #1d1b18 82%)',
@@ -77,7 +72,6 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
   {
     id: 'night',
     name: '静夜',
-    mood: '深蓝星夜',
     dark: true,
     bg: 'linear-gradient(180deg, #0b1220 0%, #131e31 52%, #1b2b42 100%)',
     swatch: 'linear-gradient(155deg, #0c1424 0%, #243b59 100%)',

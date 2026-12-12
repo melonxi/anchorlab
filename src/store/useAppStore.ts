@@ -2,7 +2,16 @@ import { create } from 'zustand'
 
 export type Tab = 'home' | 'practice' | 'evidence'
 export type HomeSection = 'breath' | 'pmr' | 'grounding'
-export type PracticeSection = 'overview' | 'accept' | 'cycle' | 'cards' | 'worry' | 'thought' | 'exposure'
+export type PracticeSection =
+  | 'overview'
+  | 'panic'
+  | 'safety'
+  | 'accept'
+  | 'cycle'
+  | 'cards'
+  | 'worry'
+  | 'thought'
+  | 'exposure'
 export type AcuteMode = 'breath' | 'grounding' | null
 
 interface State {

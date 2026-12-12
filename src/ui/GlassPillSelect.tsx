@@ -65,7 +65,7 @@ export function GlassPillSelect({
         data-glass-skip=""
         sideOffset={12}
         align={align}
-        className="z-50 min-w-40 rounded-3xl p-1.5 text-sm text-ink outline-none dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-ink"
+        className={`${options.some(o => o.detail) ? 'min-w-40' : 'min-w-24'} z-50 rounded-3xl p-1.5 text-sm text-ink outline-none dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-ink`}
       >
         <GlassPopupSurface popup={popup} />
         <SelectList className="max-h-72 overflow-y-auto rounded-[18px] outline-none">

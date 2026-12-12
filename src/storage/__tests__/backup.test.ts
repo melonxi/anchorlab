@@ -23,12 +23,15 @@ describe('local data and backups',()=>{
     await ensureInitialSeed(database);const parsed=JSON.parse(await exportAllData(database));parsed.data.waveSessions.push({id:'bad',samples:'invalid'})
     await expect(importAllData(parsed,database)).rejects.toThrow('备份数据不完整');expect(await database.copingCards.count()).toBe(7)
   })
-  it('accepts both ambience-enabled and legacy v1 settings backups without dailyCheckins',async()=>{
+  it('accepts both ambience-enabled and legacy v1 settings backups without newer tables',async()=>{
     await ensureInitialSeed(database);await database.settings.update('app',{ambience:'snow',level4Cue:'胸口发紧'})
     const snapshot=JSON.parse(await exportAllData(database))
     expect(snapshot.data.settings[0].ambience).toBe('snow')
     delete snapshot.data.settings[0].ambience
     delete snapshot.data.dailyCheckins
+    delete snapshot.data.directions
+    delete snapshot.data.dailySteps
+    delete snapshot.data.reflections
     await importAllData(snapshot,database)
     expect((await database.settings.get('app'))?.worryTime).toBe('20:00')
   })
