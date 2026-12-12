@@ -8,9 +8,13 @@ import type { AppSettings, OutcomeResult } from '../../domain/types'
 import { db } from '../../storage/db'
 import { Button, Feedback, OutcomePicker, clock, inputClass, useAction } from '../../ui/primitives'
 
-type AcutePattern = 'calm-4364' | 'calm-555' | 'sigh'
+type AcutePattern = 'exhale-46' | 'calm-4364' | 'calm-555' | 'sigh'
 
 const PHASE_COPY: Record<AcutePattern, Partial<Record<BreathPhase, { main: string; cue: string }>>> = {
+  'exhale-46': {
+    inhale: { main: '吸气', cue: '按舒服的节奏' },
+    exhale: { main: '呼气', cue: '放松双肩' },
+  },
   'calm-4364': {
     inhale: { main: '慢吸', cue: '沉到腹部' },
     hold: { main: '轻停', cue: '柔和停顿' },
@@ -18,14 +22,14 @@ const PHASE_COPY: Record<AcutePattern, Partial<Record<BreathPhase, { main: strin
     rest: { main: '休息', cue: '自然放松' },
   },
   'calm-555': {
-    inhale: { main: '慢吸', cue: '吸满 5 秒' },
+    inhale: { main: '慢吸', cue: '轻轻吸气' },
     hold: { main: '轻停', cue: '稳稳停住' },
-    exhale: { main: '慢呼', cue: '缓缓呼空' },
+    exhale: { main: '慢呼', cue: '缓缓呼气' },
     rest: { main: '自然呼吸', cue: '两口自然呼吸' },
   },
   sigh: {
-    inhale: { main: '慢吸', cue: '先吸八分满' },
-    inhale2: { main: '再补吸', cue: '轻轻吸满' },
+    inhale: { main: '慢吸', cue: '轻轻吸气' },
+    inhale2: { main: '再补吸', cue: '补一小口' },
     exhale: { main: '长呼', cue: '顺气松肩' },
   },
 }
@@ -33,25 +37,28 @@ const PHASE_COPY: Record<AcutePattern, Partial<Record<BreathPhase, { main: strin
 const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)))
 
 export function WaveRider({
+  minutes,
   settings,
   onSwitchGrounding,
   onDone,
 }: {
+  minutes: number
   settings: AppSettings
   onSwitchGrounding: () => void
   onDone: () => void
 }) {
   const [stage, setStage] = useState<'active' | 'reflect'>('active')
-  const [pattern, setPattern] = useState<AcutePattern>('calm-4364')
+  const [pattern, setPattern] = useState<AcutePattern>('exhale-46')
   const [startWall] = useState(() => Date.now())
-  const [endTime, setEndTime] = useState<number | null>(null)
+  const [paused, setPaused] = useState(false)
+  const limit = minutes ? minutes * 60 : Infinity
   const [sound, setSound] = useState(false)
 
   const [elapsed, setElapsed] = useState(0)
   const [cycleElapsed, setCycleElapsed] = useState(0)
 
-  const startPerfRef = useRef(performance.now())
-  const cycleOriginPerfRef = useRef(performance.now())
+  const elapsedRef = useRef(0)
+  const cycleStart = useRef(0)
   const soundEnabledRef = useRef(false)
   const prevPhaseRef = useRef<BreathPhase | null>(null)
   const patternRef = useRef<AcutePattern>(pattern)
@@ -68,12 +75,22 @@ export function WaveRider({
   patternRef.current = pattern
 
   useEffect(() => {
-    if (stage !== 'active') return
+    if (stage !== 'active' || paused) return
     let raf = 0
-
+    const origin = performance.now() - elapsedRef.current * 1000
+    const onHide = () => {
+      if (document.hidden) setPaused(true)
+    }
+    document.addEventListener('visibilitychange', onHide)
     const tick = (now: number) => {
-      const totalSec = Math.max(0, (now - startPerfRef.current) / 1000)
-      const cSec = Math.max(0, (now - cycleOriginPerfRef.current) / 1000)
+      const totalSec = Math.min(limit, Math.max(0, (now - origin) / 1000))
+      if (totalSec >= limit) {
+        setElapsed(limit)
+        playSoftChime(soundEnabledRef.current)
+        setStage('reflect')
+        return
+      }
+      const cSec = Math.max(0, totalSec - cycleStart.current)
       const current = breathingCycle(cSec, patternRef.current)
 
       if (prevPhaseRef.current !== current.phase) {
@@ -83,18 +100,24 @@ export function WaveRider({
         }
       }
 
-      setElapsed(totalSec)
-      setCycleElapsed(cSec)
+      if (totalSec - elapsedRef.current >= 1 / 30) {
+        elapsedRef.current = totalSec
+        setElapsed(totalSec)
+        setCycleElapsed(cSec)
+      }
       raf = requestAnimationFrame(tick)
     }
 
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [stage])
+    return () => {
+      cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', onHide)
+    }
+  }, [stage, paused, limit])
 
   const phase = breathingCycle(cycleElapsed, pattern)
-  const duration = endTime !== null ? Math.max(1, Math.round((endTime - startWall) / 1000)) : Math.floor(elapsed)
-  const showRingAndTimer = pattern === 'calm-4364' || pattern === 'calm-555'
+  const duration = Math.max(1, Math.round(elapsed))
+  const showRingAndTimer = pattern !== 'sigh'
 
   const eased = easeInOutSine(phase.phaseProgress)
   const scale =
@@ -145,9 +168,8 @@ export function WaveRider({
   if (stage === 'active') {
     return (
       <div className="flex min-h-[calc(100dvh-3.5rem)] w-full flex-col items-center justify-between pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        {/* Exact same vertical slot as HomeView's orb for zero jump on entry */}
         <div className="flex h-[52dvh] min-h-[260px] w-full items-center justify-center">
-          <div className="relative flex items-center justify-center">
+          <div className="breathing relative flex items-center justify-center">
             <span
               aria-hidden="true"
               className="pointer-events-none absolute size-64 rounded-full blur-md opacity-60 will-change-transform"
@@ -168,14 +190,7 @@ export function WaveRider({
                   viewBox="0 0 176 176"
                   className="pointer-events-none absolute inset-0 size-full -rotate-90"
                 >
-                  <circle
-                    cx="88"
-                    cy="88"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="rgba(255,255,255,0.14)"
-                    strokeWidth="2"
-                  />
+                  <circle cx="88" cy="88" r={ringRadius} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="2" />
                   <circle
                     cx="88"
                     cy="88"
@@ -189,66 +204,48 @@ export function WaveRider({
                   />
                 </svg>
               )}
-              <span className="text-2xl font-medium tracking-wider">{copy.main}</span>
+              <span aria-live="polite" className="text-2xl font-medium tracking-wider">
+                {paused ? '已暂停' : copy.main}
+              </span>
               {showRingAndTimer && (
                 <span aria-live="off" className="tabular mt-1 text-lg font-light tracking-wide text-white/95">
                   {phaseSec}s
                 </span>
               )}
-              {copy.cue && (
-                <span className={`${showRingAndTimer ? 'mt-0.5' : 'mt-1'} text-[11px] text-white/75`}>
-                  {copy.cue}
-                </span>
+              {!paused && copy.cue && (
+                <span className={`${showRingAndTimer ? 'mt-0.5' : 'mt-1'} text-xs text-white`}>{copy.cue}</span>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex w-full max-w-xs flex-col items-center gap-4">
+        <div
+          className={`flex w-full max-w-sm flex-col items-center gap-4 rounded-3xl p-4 backdrop-blur-lg ${cfg.dark ? 'bg-black/30' : 'bg-card/80'}`}
+        >
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <div
-              role="group"
-              aria-label="呼吸方式"
-              className={`inline-flex rounded-full border p-0.5 text-xs backdrop-blur-md ${
-                cfg.dark ? 'border-white/15 bg-white/8' : 'border-line bg-card/80'
-              }`}
-            >
-              {(
-                [
-                  ['calm-4364', '长呼气'],
-                  ['calm-555', '平静5-5-5'],
-                  ['sigh', '生理叹息'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={pattern === key}
-                  onClick={() => {
-                    if (pattern !== key) {
-                      setPattern(key)
-                      patternRef.current = key
-                      cycleOriginPerfRef.current = performance.now()
-                      prevPhaseRef.current = null
-                      setCycleElapsed(0)
-                    }
-                  }}
-                  className={`min-h-8 rounded-full px-2.5 font-medium transition-colors ${
-                    pattern === key
-                      ? cfg.dark
-                        ? 'bg-white/18 text-white'
-                        : 'bg-sage-light text-sage'
-                      : cfg.dark
-                        ? 'text-white/65 hover:text-white'
-                        : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <span className={`tabular text-xs ${cfg.dark ? 'text-white/65' : 'text-muted'}`}>{clock(elapsed)}</span>
+            <label className={`duration ${cfg.dark ? 'bg-black/40 text-white' : 'text-ink'}`}>
+              {{ 'exhale-46': '舒缓呼吸', 'calm-4364': '长呼气', 'calm-555': '等时呼吸', sigh: '生理叹息' }[pattern]} ▾
+              <select
+                aria-label="呼吸方式"
+                value={pattern}
+                onChange={(e) => {
+                  const next = e.target.value as AcutePattern
+                  setPattern(next)
+                  patternRef.current = next
+                  cycleStart.current = elapsedRef.current
+                  prevPhaseRef.current = null
+                  setCycleElapsed(0)
+                }}
+              >
+                <option value="exhale-46">舒缓呼吸 · 吸 4 呼 6</option>
+                <option value="calm-4364">长呼气 · 吸 4 停 3 呼 6 休 4</option>
+                <option value="calm-555">等时呼吸 · 吸 5 停 5 呼 5 休 6</option>
+                <option value="sigh">生理叹息 · 两吸一呼</option>
+              </select>
+            </label>
+            <span className={`tabular text-sm ${cfg.dark ? 'text-white' : 'text-ink'}`}>
+              {minutes ? '剩余 ' + clock(Math.ceil(limit - elapsed)) : clock(elapsed)}
+            </span>
 
             {settings.soundEnabled && (
               <button
@@ -263,8 +260,10 @@ export function WaveRider({
                   }
                   setSound(next)
                 }}
-                className={`inline-flex size-8 items-center justify-center rounded-full transition-colors ${
-                  cfg.dark ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-muted hover:bg-sage-light hover:text-sage'
+                className={`inline-flex size-11 items-center justify-center rounded-full transition-colors ${
+                  cfg.dark
+                    ? 'text-white/70 hover:bg-white/10 hover:text-white'
+                    : 'text-muted hover:bg-sage-light hover:text-sage'
                 }`}
               >
                 {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
@@ -272,11 +271,17 @@ export function WaveRider({
             )}
           </div>
 
-          <div className="flex w-full flex-col gap-2">
+          <div className="grid w-full grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              className={`min-h-11 rounded-xl border text-sm font-semibold ${cfg.dark ? 'border-white/30 text-white' : 'border-sage text-sage'}`}
+            >
+              {paused ? '继续' : '暂停'}
+            </button>
             <button
               type="button"
               onClick={() => {
-                setEndTime(Date.now())
                 setStage('reflect')
               }}
               className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
@@ -285,20 +290,17 @@ export function WaveRider({
                   : 'bg-sage text-white hover:bg-[#3d5e52]'
               }`}
             >
-              结束这次练习
+              结束练习
             </button>
             <button
               type="button"
               onClick={onSwitchGrounding}
-              className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`col-span-2 min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
                 cfg.dark ? 'text-white/65 hover:bg-white/8 hover:text-white' : 'text-muted hover:bg-sage-light'
               }`}
             >
-              换 5-4-3-2-1 感官着陆
+              切换到感官着陆
             </button>
-            <p className={`pt-1 text-center text-[11px] leading-4 ${cfg.dark ? 'text-white/45' : 'text-muted/75'}`}>
-              若出现新发、剧烈或不同寻常的胸痛、呼吸困难等不适，请先就医。
-            </p>
           </div>
         </div>
       </div>
@@ -315,13 +317,13 @@ export function WaveRider({
     <div className="flex min-h-[calc(100dvh-6rem)] w-full flex-col justify-center">
       <div className={`w-full space-y-5 rounded-3xl border p-6 ${reflectCardClass}`}>
         <div className="space-y-1 text-center">
-          <h2 className="text-2xl font-semibold">先到这里</h2>
-          <p className={`tabular text-xs ${mutedText}`}>刚才呼吸了 {clock(duration)}</p>
+          <h2 className="text-2xl font-semibold">练习结束</h2>
+          <p className={`tabular text-xs ${mutedText}`}>练习时长 {clock(duration)}</p>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className={mutedText}>现在焦虑刻度（选填 · 0–10）</span>
+            <span className={mutedText}>现在有多焦虑？（选填）</span>
             {endLevel !== undefined && (
               <span className="font-semibold" style={{ color: cfg.accentText }}>
                 {endLevel} · {ANXIETY_SCALE[endLevel].label}
@@ -368,10 +370,10 @@ export function WaveRider({
                   : inputClass
               }
               aria-label="刚才最担心什么"
-              placeholder="一句就好…"
+              placeholder="刚才担心会发生什么？"
               maxLength={300}
               value={prediction}
-              onChange={e => setPrediction(e.target.value)}
+              onChange={(e) => setPrediction(e.target.value)}
             />
             {prediction.trim() && <OutcomePicker value={outcome} onChange={setOutcome} />}
           </div>
@@ -387,22 +389,22 @@ export function WaveRider({
               onClick={() => void saveAndClose()}
               className="min-h-11 w-full rounded-xl border border-white/18 bg-white/16 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/24 disabled:opacity-50"
             >
-              记下这次，回首页
+              保存记录
             </button>
           ) : (
             <Button className="w-full" disabled={action.busy} onClick={() => void saveAndClose()}>
-              记下这次，回首页
+              保存记录
             </Button>
           )}
           <button
             type="button"
             disabled={action.busy}
             onClick={onDone}
-            className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
+            className={`col-span-2 min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium transition-colors ${
               cfg.dark ? 'text-white/65 hover:bg-white/8 hover:text-white' : 'text-muted hover:bg-sage-light'
             }`}
           >
-            不记了，直接回首页
+            不保存
           </button>
         </div>
       </div>

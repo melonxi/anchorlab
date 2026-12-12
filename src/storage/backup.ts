@@ -35,7 +35,7 @@ function validate(key: Key, x: unknown): x is Obj {
       x.id === 'app' &&
       text(x.worryTime) &&
       /^([01]\d|2[0-3]):[0-5]\d$/.test(x.worryTime) &&
-      num(x.worryDurationMin, 1, 60) &&
+      num(x.worryDurationMin, 1, 60) && Number.isInteger(x.worryDurationMin) &&
       bool(x.soundEnabled) &&
       optional(x.ambience, v => one(v, 'mist', 'snow', 'ocean', 'spotlight', 'night')) &&
       optional(x.level4Cue, text) &&

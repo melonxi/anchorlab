@@ -76,6 +76,14 @@ export function ensureInitialSeed(database = db) {
   })
 }
 
+export function resetLocalData(database = db) {
+  return database.transaction('rw', database.tables, async () => {
+    for (const table of database.tables) await table.clear()
+    await database.settings.add(DEFAULT_SETTINGS)
+    await database.copingCards.bulkAdd(DEFAULT_COPING_CARDS)
+  })
+}
+
 export function getEvidence(database = db): Promise<EvidenceData> {
   return database.transaction(
     'r',

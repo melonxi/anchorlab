@@ -132,11 +132,7 @@ export function AnxietySlider({
         </label>
         <output
           htmlFor={id}
-          className={`tabular rounded-lg px-2 py-0.5 text-xs font-semibold ${
-            clamped === 4
-              ? 'bg-earth-light text-[#8b572a]'
-              : 'bg-sage-light text-sage'
-          }`}
+          className="tabular shrink-0 rounded-lg bg-sage-light px-2 py-0.5 text-xs font-semibold text-sage"
         >
           {clamped} · {info.label}
         </output>

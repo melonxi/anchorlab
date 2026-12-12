@@ -3,3 +3,5 @@ dist/
 *.tsbuildinfo
 *.epub
 .DS_Store
+
+.playwright-cli/

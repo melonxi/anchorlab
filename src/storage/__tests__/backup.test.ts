@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach,beforeEach,describe,expect,it } from 'vitest'
-import { AnchorLabDB,ensureInitialSeed } from '../db'
+import { AnchorLabDB,ensureInitialSeed,resetLocalData } from '../db'
 import { decryptString,encryptString,exportAllData,importAllData } from '../backup'
 let database:AnchorLabDB
 beforeEach(()=>{database=new AnchorLabDB(`backup-${crypto.randomUUID()}`)})
@@ -32,4 +32,15 @@ describe('local data and backups',()=>{
     await importAllData(snapshot,database)
     expect((await database.settings.get('app'))?.worryTime).toBe('20:00')
   })
+})
+it('clears personal entries and restores only default settings and cards', async () => {
+  await ensureInitialSeed(database)
+  await database.settings.update('app', { level4Cue: 'private', worryNotifyEnabled: true })
+  await database.copingCards.add({ id: 'custom', createdAt: 42, text: 'private' })
+  await database.worries.add({ id: '1', createdAt: 42, text: 'private', status: 'parked' })
+  await resetLocalData(database)
+  expect(await database.worries.count()).toBe(0)
+  expect(await database.copingCards.count()).toBe(7)
+  expect(await database.settings.get('app')).toMatchObject({ level4Cue: '', worryNotifyEnabled: false })
+  expect(await exportAllData(database)).not.toContain('private')
 })

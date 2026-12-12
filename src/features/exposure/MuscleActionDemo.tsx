@@ -331,9 +331,9 @@ function renderRegionDemo({ regionId, t, accent, softFill, bodyStroke, bodyFill,
       )
     }
 
-    // 7. 后颈: side-profile head gently tilts backward
+    // 7. 后颈: gentle chin tuck
     case 'neck': {
-      const tilt = lerp(0, -24, t)
+      const tilt = lerp(0, 6, t)
       return (
         <g>
           {/* Shoulders base */}
@@ -342,15 +342,15 @@ function renderRegionDemo({ regionId, t, accent, softFill, bodyStroke, bodyFill,
           <rect x="63" y="48" width="14" height="22" rx="5" fill={bodyFill} stroke={bodyStroke} strokeWidth="1.7" />
           {/* Back of neck tension glow */}
           <ellipse cx="62" cy="58" rx={lerp(5, 9, t)} ry="11" fill={accent} fillOpacity={0.2 + t * 0.55} />
-          {/* Head rotating gently back (leftward tilt) */}
-          <g transform={`rotate(${tilt} 70 50)`}>
+          {/* Small nod with a horizontal chin tuck */}
+          <g transform={`translate(${-4 * t} 0) rotate(${tilt} 70 50)`}>
             <ellipse cx="72" cy="30" rx="16" ry="19" fill={bodyFill} stroke={bodyStroke} strokeWidth="1.8" />
             {/* Nose hint facing right */}
             <path d="M 88 29 L 92 33 L 87 35" fill="none" stroke={bodyStroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </g>
-          {/* Curved backward tilt arrow */}
+          {/* Chin direction */}
           <path
-            d="M 58 14 A 24 24 0 0 0 38 34"
+            d="M 114 43 L 94 43"
             fill="none"
             stroke={accent}
             strokeWidth="2"

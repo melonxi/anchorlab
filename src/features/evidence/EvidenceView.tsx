@@ -25,7 +25,7 @@ export function EvidenceView({
   const [editingCue, setEditingCue] = useState(false)
   const [cueDraft, setCueDraft] = useState(settings.level4Cue ?? '')
   const action = useAction()
-  const reportText = generateTherapistReportMarkdown(data, s)
+  const reportText = report ? generateTherapistReportMarkdown(data, s) : ''
 
   const todayId = todayKey()
   const todayCheckin: DailyBodyCheckin = data.dailyCheckins.find(c => c.id === todayId) ?? {
@@ -41,12 +41,16 @@ export function EvidenceView({
       ...todayCheckin,
       [field]: !todayCheckin[field],
     }
-    await action.run(() => db.dailyCheckins.put(next))
+    await action.run(() =>
+      next.exercise || next.lowCaffeine || next.goodSleep
+        ? db.dailyCheckins.put(next)
+        : db.dailyCheckins.delete(todayId),
+    )
   }
 
   async function saveLevel4Cue(e: React.FormEvent) {
     e.preventDefault()
-    const ok = await action.run(() => db.settings.put({ ...settings, level4Cue: cueDraft.trim() }))
+    const ok = await action.run(() => db.settings.update('app', { level4Cue: cueDraft.trim() }))
     if (ok) setEditingCue(false)
   }
 
@@ -72,51 +76,28 @@ export function EvidenceView({
     </div>
   )
 
-  const weekRow = (label: string, count: number, note: string, target?: number) => (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium text-ink">{label}</span>
-        <span className="tabular font-semibold text-sage">本周 {count} 次</span>
-      </div>
-      <p className="text-[11px] text-muted">{note}</p>
-      {target !== undefined && (
-        <div className="h-1.5 overflow-hidden rounded-full bg-canvas">
-          <div
-            className="h-full rounded-full bg-sage transition-all"
-            style={{ width: `${Math.min(100, Math.round((count / target) * 100))}%` }}
-          />
-        </div>
-      )}
-    </div>
-  )
-
   return (
     <>
-      <SectionHeader
-        title="记录与证据"
-        info="这里汇总你在练习中亲自观察到的结果。所有记录仅保存在当前浏览器；比例和次数仅作个人回看，不代表医疗评估。"
-      />
-
-      {/* Calibrated Bourne Ch. 4 & Ch. 7 practice cadence (no blanket quota) */}
-      <Card className="space-y-3.5">
-        <h2 className="text-base font-semibold">本周练习节奏</h2>
-        <div className="space-y-3">
-          {weekRow('放松练习（呼吸 / 渐进放松）', s.weeklyRelaxationCount, '原书第 4 章：建议每日规律练习', 7)}
-          {weekRow('暴露练习', s.weeklyExposureCount, '原书第 7 章：现实情境脱敏建议每周 3–5 次', 4)}
-          {weekRow('思维记录', s.weeklyThoughtCount, '遇到反复内耗的想法时按需使用，不设次数要求')}
+      <SectionHeader title="练习记录" info="记录保存在当前浏览器，可在设置中备份。" />
+      <Card className="space-y-3">
+        <h2 className="font-semibold">本周练习</h2>
+        <div className="grid grid-cols-3 gap-2">
+          {stat('呼吸与放松', s.weeklyRelaxationCount, '次')}
+          {stat('暴露练习', s.weeklyExposureCount, '次')}
+          {stat('思维记录', s.weeklyThoughtCount, '次')}
         </div>
       </Card>
 
       {/* Bourne Ch. 5 / 15 / 16: Daily physiological baseline check-in */}
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">今日身体底盘</h2>
+          <h2 className="text-base font-semibold">今日状态</h2>
           <span className="text-xs text-muted">运动 · 咖啡因 · 睡眠</span>
         </div>
         <div className="grid grid-cols-3 gap-2">
           {(
             [
-              ['exercise', '运动 20 分', Dumbbell],
+              ['exercise', '运动 20 分钟', Dumbbell],
               ['lowCaffeine', '少咖啡因', Coffee],
               ['goodSleep', '睡眠尚可', Moon],
             ] as const
@@ -143,10 +124,9 @@ export function EvidenceView({
         </div>
       </Card>
 
-      {/* Bourne Ch. 6: Personal Level 4 Anxiety Scale threshold */}
       <Card className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">我的第 4 级信号</h2>
+          <h2 className="text-base font-semibold">我开始紧张时</h2>
           {!editingCue && (
             <button
               type="button"
@@ -165,7 +145,7 @@ export function EvidenceView({
             <input
               autoFocus
               className={inputClass}
-              aria-label="我的第 4 级早期信号"
+              aria-label="最早察觉的变化"
               placeholder="例如：肩膀发紧、心跳加快、开始想搜症状…"
               maxLength={200}
               value={cueDraft}
@@ -184,16 +164,16 @@ export function EvidenceView({
           <p className="text-xs leading-5 text-muted">
             {settings.level4Cue
               ? settings.level4Cue
-              : '焦虑刻度 0–10 中，第 4 级是早期介入点。写下你刚进入第 4 级时的身体或念头信号，方便提早用呼吸稳住。'}
+              : '你最先注意到哪些身体变化或念头？'}
           </p>
         )}
       </Card>
 
-      <Card className="space-y-4">
-        <h2 className="text-base font-semibold">预测 vs 现实</h2>
+      {s.totalPredictions > 0 && <Card className="space-y-4">
+        <h2 className="text-base font-semibold">预测与结果 · {s.totalPredictions} 条</h2>
         <div className="grid grid-cols-2 gap-2">
-          {stat('预测记录', s.totalPredictions, '条')}
-          {stat('放松练习', s.relaxationCount, '次')}
+          {stat('如预期发生', s.happenedCopedCount, '条')}
+          {stat('还不能判断', s.unclearCount, '条')}
           {stat('未发生', s.catastropheDidNotHappenCount, '条')}
           {stat('比预期轻', s.milderCount, '条')}
         </div>
@@ -205,7 +185,7 @@ export function EvidenceView({
             {bar('实际按预期发生', s.pairedOccurrenceRate, 'bg-sage')}
           </div>
         )}
-      </Card>
+      </Card>}
 
       {(s.topDistortions.length > 0 || s.topVoices.length > 0) && (
         <Card className="space-y-3">
@@ -241,7 +221,7 @@ export function EvidenceView({
       )}
 
       <Card className="space-y-3">
-        <h2 className="text-base font-semibold">走过的一小步</h2>
+        <h2 className="text-base font-semibold">最近动态</h2>
         {s.courageMilestones.length ? (
           <ol className="space-y-2">
             {s.courageMilestones.map(m => (
@@ -282,7 +262,7 @@ export function EvidenceView({
             <Button
               variant="secondary"
               onClick={() =>
-                void navigator.clipboard.writeText(reportText).then(
+                void Promise.resolve().then(() => navigator.clipboard.writeText(reportText)).then(
                   () => setCopyMessage('已复制'),
                   () => setCopyMessage('复制失败，请使用下载'),
                 )

@@ -30,6 +30,7 @@ export function SafetyBehaviorSection({ items }: { items: SafetyBehaviorItem[] }
   return (
     <>
       <Card className="space-y-3">
+        <p className="text-sm text-muted">选择已经确认过、仍想反复检查的日常小事。保留必要的安全检查和医疗照护。</p>
         <form
           className="space-y-3"
           onSubmit={e => {
@@ -37,7 +38,7 @@ export function SafetyBehaviorSection({ items }: { items: SafetyBehaviorItem[] }
             void add(text)
           }}
         >
-          <Field label="想减少的安全行为" value={text} onChange={setText} maxLength={250} />
+          <Field label="想减少的重复行为" value={text} onChange={setText} maxLength={250} />
           <label className="flex items-center gap-3 text-sm">
             延后（分钟）
             <input
@@ -51,12 +52,12 @@ export function SafetyBehaviorSection({ items }: { items: SafetyBehaviorItem[] }
             />
           </label>
           <Button type="submit" className="w-full" disabled={!text.trim() || delay < 1 || delay > 60 || action.busy}>
-            加入安全行为清单
+            添加到清单
           </Button>
         </form>
 
         <details className="pt-1">
-          <summary className="text-xs font-semibold text-muted">常见安全行为</summary>
+          <summary className="text-xs font-semibold text-muted">查看例子</summary>
           <div className="mt-2 grid gap-1.5">
             {COMMON_SAFETY_BEHAVIORS.map(x => (
               <Button

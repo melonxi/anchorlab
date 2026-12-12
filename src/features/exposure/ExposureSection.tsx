@@ -47,6 +47,20 @@ async function editSteps(id: string, update: (steps: ExposureStep[]) => Exposure
   })
 }
 
+async function removeTrial(trial: ExposureTrial) {
+  await db.transaction('rw', db.exposureTrials, db.exposureLadders, async () => {
+    if (!(await db.exposureTrials.get(trial.id))) return
+    await db.exposureTrials.delete(trial.id)
+    if (!trial.ladderId || !trial.stepId) return
+    const ladder = await db.exposureLadders.get(trial.ladderId)
+    if (ladder) await db.exposureLadders.update(ladder.id, {
+      steps: ladder.steps.map(step => step.id === trial.stepId
+        ? { ...step, completedCount: Math.max(0, step.completedCount - 1) }
+        : step),
+    })
+  })
+}
+
 export function ExposureSection({
   ladders,
   behaviors,
@@ -95,7 +109,7 @@ export function ExposureSection({
       <Card className="space-y-3">
         <div className="flex flex-wrap gap-2">
           <Button className="flex-1" onClick={() => setTarget({})}>
-            新建小步验证
+            验证一个预测
           </Button>
           <Button variant="secondary" onClick={() => setCustom(c => !c)}>
             <Plus size={16} />
@@ -119,7 +133,7 @@ export function ExposureSection({
         )}
 
         <details className="pt-1" open={ladders.length === 0}>
-          <summary className="text-xs font-semibold text-muted">导入起始阶梯模板</summary>
+          <summary className="text-xs font-semibold text-muted">从示例开始</summary>
           <div className="mt-2 space-y-1.5">
             {EXPOSURE_TEMPLATES.map(t => (
               <button
@@ -171,7 +185,7 @@ export function ExposureSection({
                         className="min-h-8 px-2 text-xs text-[#8b572a]"
                         disabled={action.busy}
                         onClick={() =>
-                          void action.run(() => db.exposureTrials.delete(t.id)).then(ok => {
+                          void action.run(() => removeTrial(t)).then(ok => {
                             if (ok) setDeletingTrial(null)
                           })
                         }
@@ -313,7 +327,7 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
                   {!ladder.guided && (
                     <p className="mt-0.5 text-xs text-muted">
                       预期焦虑 {level10} / 10 · 已练 {s.completedCount} 次
-                      {s.completedCount >= 3 && <span className="ml-1.5 text-sage">· 可尝试进阶</span>}
+
                     </p>
                   )}
                 </div>
@@ -389,7 +403,7 @@ function LadderCard({ ladder, onTrial }: { ladder: ExposureLadder; onTrial: (ste
 function MiniBreathBar() {
   const [origin] = useState(() => Date.now())
   const elapsed = useElapsed(origin)
-  const b = breathingCycle(elapsed, 'calm-4364')
+  const b = breathingCycle(elapsed, 'exhale-46')
   const labels = { inhale: '慢吸', hold: '轻停', exhale: '长呼', rest: '休息', inhale2: '再吸' }
   return (
     <div className="flex items-center justify-between rounded-xl bg-mist-light px-3.5 py-2.5 text-xs text-mist">
@@ -430,7 +444,9 @@ function TrialRunner({
   const [outcome, setOutcome] = useState<OutcomeResult>()
   const [takeaway, setTakeaway] = useState('')
   const action = useAction()
-  const elapsed = useElapsed(start)
+  const [segmentStart, setSegmentStart] = useState<number | null>(null)
+  const [previousSeconds, setPreviousSeconds] = useState(0)
+  const elapsed = previousSeconds + useElapsed(segmentStart)
   const setImmersive = useAppStore(s => s.setImmersive)
 
   useEffect(() => {
@@ -478,28 +494,19 @@ function TrialRunner({
     }
   }
 
-  // Bourne Ch. 7 next-step progression guidance
-  const nextCount = (target.step?.completedCount ?? 0) + 1
-  const nextStepAdvice =
-    end !== undefined && end <= 3 && nextCount >= 3
-      ? '你已在较低焦虑下反复完成这一步，可以试着迈向下一阶梯了。'
-      : end !== undefined && (end >= 7 || retreatCount >= 2)
-        ? '这一步今天有些吃力。下次可以先退回上一级，或把步骤拆得更小一点。'
-        : '建议同一步再重复练 1–2 次，直到身体觉得平淡无聊，再往上一级。'
-
   return (
     <Card className="space-y-4">
-      <h2 className="break-words text-lg font-semibold">{target.step ? target.step.text : '小步验证'}</h2>
+      <h2 className="break-words text-lg font-semibold">{target.step?.text || (stage === 'pre' ? '验证一个预测' : task)}</h2>
 
       {stage === 'pre' && (
         <>
           {!target.step && <Field label="准备尝试的小行动" value={task} onChange={setTask} maxLength={200} />}
           <Field label="预测会发生什么" placeholder="例如：对方会明显嘲笑我" value={prediction} onChange={setPrediction} maxLength={500} />
           <ProbabilitySlider label="我估计发生的概率" value={probability} onChange={setProbability} />
-          <Field label="本次放下的安全行为（选填）" value={drop} onChange={setDrop} maxLength={250} />
+          <Field label="这次想减少的反复确认或回避（选填）" value={drop} onChange={setDrop} maxLength={250} />
           {behaviors.length > 0 && (
-            <select className={inputClass} aria-label="从安全行为清单选择" value="" onChange={e => setDrop(e.target.value)}>
-              <option value="">从安全行为清单选择（选填）</option>
+            <select className={inputClass} aria-label="从重复行为清单选择" value="" onChange={e => setDrop(e.target.value)}>
+              <option value="">从重复行为清单选择（选填）</option>
               {behaviors.map(b => (
                 <option key={b.id} value={b.text}>
                   {b.text}
@@ -513,7 +520,9 @@ function TrialRunner({
               className="flex-1"
               disabled={!task.trim() || !prediction.trim()}
               onClick={() => {
-                setStart(Date.now())
+                const now = Date.now()
+                setStart(now)
+                setSegmentStart(now)
                 setPeak(initial)
                 setEnd(undefined)
                 setRetreatCount(0)
@@ -536,22 +545,22 @@ function TrialRunner({
             <span className="tabular text-3xl font-semibold text-sage" aria-label="已用时间">
               {clock(elapsed)}
             </span>
-            {retreatCount > 0 && <p className="mt-1 text-xs text-sage">已暂歇并重新返回 {retreatCount} 次</p>}
+            {retreatCount > 0 && <p className="mt-1 text-xs text-sage">已暂停 {retreatCount} 次</p>}
           </div>
 
           {/* Bourne Ch. 7 live in-exposure support tools */}
           <div className="grid grid-cols-3 gap-2">
             <Button
               variant={showCoping ? 'primary' : 'secondary'}
-              className="px-2 text-xs"
+              className="px-2 text-xs whitespace-nowrap"
               onClick={() => setShowCoping(v => !v)}
             >
               <Feather size={14} />
-              应对语
+              卡片
             </Button>
             <Button
               variant={showBreath ? 'primary' : 'secondary'}
-              className="px-2 text-xs"
+              className="px-2 text-xs whitespace-nowrap"
               onClick={() => setShowBreath(v => !v)}
             >
               <Wind size={14} />
@@ -559,16 +568,16 @@ function TrialRunner({
             </Button>
             <Button
               variant="secondary"
-              className="px-2 text-xs"
+              className="px-2 text-xs whitespace-nowrap"
               onClick={() => {
+                setPreviousSeconds(elapsed)
+                setSegmentStart(null)
                 setRetreatCount(c => c + 1)
-                setShowCoping(true)
-                setShowBreath(true)
                 setStage('retreat')
               }}
             >
               <PauseCircle size={14} />
-              暂歇撤退
+              暂停
             </Button>
           </div>
 
@@ -591,6 +600,7 @@ function TrialRunner({
             className="w-full"
             onClick={() => {
               setDuration(Math.round(elapsed))
+              setSegmentStart(null)
               setStage('post')
               setImmersive(false)
             }}
@@ -604,9 +614,9 @@ function TrialRunner({
       {stage === 'retreat' && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-earth-light p-4 text-center">
-            <p className="text-sm font-semibold text-[#7b5230]">暂时撤退一下（第 {retreatCount} 次）</p>
+            <p className="text-sm font-semibold text-[#7b5230]">已暂停</p>
             <p className="mt-1 text-xs leading-5 text-[#7b5230]/85">
-              焦虑超过警戒线时撤退不是逃避——先借呼吸把身体稳住，准备好再回去。
+              准备好后可以继续，或直接记录这次观察。
             </p>
           </div>
 
@@ -624,20 +634,24 @@ function TrialRunner({
           )}
 
           <div className="flex flex-col gap-2">
-            <Button className="w-full" onClick={() => setStage('during')}>
+            <Button className="w-full" onClick={() => {
+              setSegmentStart(Date.now())
+              setStage('during')
+            }}>
               <RotateCcw size={15} />
-              稳住了一些，重新回到场景
+              继续练习
             </Button>
             <Button
               variant="ghost"
               className="w-full text-muted"
               onClick={() => {
                 setDuration(Math.round(elapsed))
+                setSegmentStart(null)
                 setStage('post')
                 setImmersive(false)
               }}
             >
-              今天先到这里，去复盘
+              结束并复盘
             </Button>
           </div>
         </div>
@@ -645,10 +659,11 @@ function TrialRunner({
 
       {stage === 'post' && (
         <>
-          <TapScale label="结束时的真实焦虑刻度（0–10）" value={end} onChange={setEnd} />
+          <blockquote className="rounded-xl bg-sage-light p-3 text-sm">原先的预测 · {prediction}（{probability}%）</blockquote>
+          <TapScale label="结束时的焦虑刻度（0–10）" value={end} onChange={setEnd} />
           <Field
             label="实际发生了什么"
-            placeholder="无论结果如何，如实记下当时的情况即可"
+            placeholder="例如，对方点了点头，接着问了一个问题。"
             value={actual}
             onChange={setActual}
             multiline
@@ -656,7 +671,7 @@ function TrialRunner({
           <OutcomePicker value={outcome} onChange={setOutcome} />
           <Field
             label="你是怎么应对的？（选填）"
-            placeholder="就算觉得没应对好、或者当时撤退了，也值得如实留下来"
+            placeholder="例如，我看了一眼笔记，接着说完了。"
             value={copingNote}
             onChange={setCopingNote}
             multiline
@@ -680,8 +695,8 @@ function TrialRunner({
       {stage === 'saved' && (
         <div className="space-y-3">
           <div className="rounded-2xl bg-sage-light p-4">
-            <p className="text-sm font-semibold text-sage">已记入记录与证据</p>
-            <p className="mt-1 text-xs leading-5 text-ink">{nextStepAdvice}</p>
+            <p className="text-sm font-semibold text-sage">已保存练习</p>
+            <p className="mt-1 text-sm text-ink">{prediction} → {actual}</p>
           </div>
           <Button variant="secondary" className="w-full" onClick={onBack}>
             返回阶梯列表

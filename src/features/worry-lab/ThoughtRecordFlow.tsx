@@ -72,6 +72,10 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
     setDraft(empty)
   }
 
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [step, saved])
+
   const canAdvance =
     step === 0
       ? !!draft.situation.trim()
@@ -161,6 +165,10 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
             </div>
             <h2 className="text-lg font-semibold">{TITLES[step]}</h2>
 
+            {step >= 2 && <blockquote className="rounded-xl bg-sage-light p-4 text-sm">「{draft.thought}」</blockquote>}
+            {step === 4 && [draft.evidenceFor, draft.evidenceAgainst].map((fact, i) => fact.trim() && (
+              <p key={i} className="text-sm text-muted">{i ? '不支持' : '支持'} · {fact}</p>
+            ))}
             {step === 0 && (
               <Field
                 label="客观事件"
@@ -173,7 +181,7 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
 
             {step === 1 && (
               <>
-                <Field label="自动想法" value={draft.thought} onChange={v => change('thought', v)} multiline />
+                <Field label="当时脑海里闪过的话" value={draft.thought} onChange={v => change('thought', v)} multiline />
                 <ProbabilitySlider label="相信程度" value={draft.beliefBefore} onChange={v => change('beliefBefore', v)} />
                 <AnxietySlider label="焦虑刻度（0–10）" value={draft.anxietyBefore} onChange={v => change('anxietyBefore', v)} />
               </>
@@ -182,7 +190,7 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
             {step === 2 && (
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted">像哪种内在声音？（原书第 8 章 · 可选）</p>
+                  <p className="text-xs font-semibold text-muted">哪句话最像你的想法？（可选）</p>
                   <div className="grid grid-cols-2 gap-2">
                     {INNER_VOICES.map(v => {
                       const active = draft.innerVoice === v.id
@@ -207,7 +215,7 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted">思维陷阱标签（可选）</p>
+                  <p className="text-xs font-semibold text-muted">有没有熟悉的思维模式？（可多选）</p>
                   <div className="flex flex-wrap gap-2">
                     {COGNITIVE_DISTORTIONS.map(d => {
                       const active = draft.distortionIds.includes(d.id)
@@ -257,9 +265,9 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                   <div className="mt-3 space-y-3">
                     <Field label="担心的最坏结果" value={draft.worstCase} onChange={v => change('worstCase', v)} />
                     <label className="block space-y-1.5">
-                      <span className="block text-sm font-medium">现实概率（%）</span>
+                      <span className="block text-sm font-medium">重新估计的概率（%）</span>
                       <input
-                        aria-label="现实概率"
+                        aria-label="重新估计的概率"
                         className="w-full rounded-xl border border-line p-3 text-sm"
                         type="number"
                         min={0}
@@ -282,8 +290,8 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
             {step === 4 && (
               <>
                 <Field
-                  label="更平衡的反驳 / 替代想法"
-                  placeholder="也可以写「目前还不能确定」…"
+                  label="结合这些事实，你还可以怎么看？"
+                  placeholder="例如，我能先说出确定的部分，其他细节稍后再补。"
                   value={draft.balancedThought}
                   onChange={v => change('balancedThought', v)}
                   multiline
@@ -313,7 +321,7 @@ export function ThoughtRecordFlow({ records }: { records: ThoughtRecord[] }) {
                   }
                 }}
               >
-                {step === 4 ? '保存' : step === 2 || step === 3 ? '下一步 / 跳过' : '下一步'}
+                {step === 4 ? '保存' : step === 2 || step === 3 ? '继续' : '下一步'}
               </Button>
             </div>
             <Feedback message={action.error} />

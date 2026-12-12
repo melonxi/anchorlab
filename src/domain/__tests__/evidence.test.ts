@@ -20,3 +20,15 @@ describe('practice evidence',()=>{
     const report=generateTherapistReportMarkdown(data);expect(report).toContain('还不能判断 1');expect(report).toContain('练习时长不是症状消退时间');expect(report).toContain('我可以看笔记');expect(report).toContain('回了一声你好')
   })
 })
+
+it('reports reassessment of the original thought and the latest worry status', () => {
+  const entries: EvidenceData = {
+    ...EMPTY_EVIDENCE,
+    thoughtRecords: [thought],
+    worries: [{ id: '1', text: '项目', createdAt: 1, processedAt: 2, status: 'resolved' }],
+  }
+  expect(generateTherapistReportMarkdown(entries)).toContain('对原想法的相信程度变为 40%')
+  expect(computeEvidenceSummary(entries).courageMilestones).toContainEqual(
+    expect.objectContaining({ date: 2, text: '完成一项行动' }),
+  )
+})

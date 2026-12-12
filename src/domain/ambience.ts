@@ -29,7 +29,7 @@ export const AMBIENCE_THEMES: readonly AmbienceConfig[] = [
     dark: false,
     bg: 'linear-gradient(180deg, #d7e4dc 0%, #e4ece6 40%, #efeee6 76%, #f5f2ea 100%)',
     swatch: 'linear-gradient(145deg, #cde0d5 0%, #f5f3ec 100%)',
-    orbBg: 'radial-gradient(circle at 38% 30%, #648c7d 0%, #4f7265 58%, #3f5f53 100%)',
+    orbBg: 'radial-gradient(circle at 38% 30%, #78b9aa 0%, #36857e 52%, #20625f 90%, #64aaa1 100%)',
     haloOuter: 'rgba(130, 168, 151, 0.28)',
     haloInner: 'rgba(255, 253, 248, 0.52)',
     orbShadow: '0 16px 46px rgba(79, 114, 101, 0.28)',

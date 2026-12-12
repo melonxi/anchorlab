@@ -5,7 +5,7 @@ import type { AppSettings } from '../../domain/types'
 import { WaveRider } from './WaveRider'
 import { GroundingGuide } from './GroundingGuide'
 
-export function AnchorView({ settings }: { settings: AppSettings }) {
+export function AnchorView({ settings, minutes }: { settings: AppSettings; minutes: number }) {
   const { acuteMode, openAcute, closeAcute } = useAppStore()
   const cfg = getAmbience(settings.ambience)
 
@@ -34,6 +34,7 @@ export function AnchorView({ settings }: { settings: AppSettings }) {
         />
       ) : (
         <WaveRider
+          minutes={minutes}
           settings={settings}
           onSwitchGrounding={() => openAcute('grounding')}
           onDone={closeAcute}

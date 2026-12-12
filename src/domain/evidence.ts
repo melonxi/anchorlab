@@ -77,7 +77,7 @@ export function computeEvidenceSummary(data: EvidenceData, now = Date.now()) {
     ...data.waveSessions.map(x => ({
       id: `wave-${x.id}`,
       date: x.createdAt,
-      text: '完成一次呼吸放松',
+      text: `呼吸练习 · ${Math.floor(x.durationSec / 60)} 分 ${x.durationSec % 60} 秒`,
       type: '放松',
     })),
     ...data.baselineSessions.map(x => ({
@@ -103,7 +103,7 @@ export function computeEvidenceSummary(data: EvidenceData, now = Date.now()) {
     ...data.worries.map(x => ({
       id: `worry-${x.id}`,
       date: x.processedAt ?? x.createdAt,
-      text: x.status === 'defused' ? '和一个担忧念头拉开了距离' : '把担忧先放进了寄存箱',
+      text: { parked: '记下一条担忧', defused: '暂时搁置一条担忧', actionable: '为担忧写下行动计划', resolved: '完成一项行动' }[x.status],
       type: '担忧',
     })),
     ...data.thoughtRecords.map(x => ({
@@ -161,7 +161,7 @@ export function generateTherapistReportMarkdown(data: EvidenceData, s = computeE
     [
       '# 澄锚 · CBT 自助练习复盘',
       `记录范围：${range}`,
-      '以下为个人自报练习记录，不是诊断、预后或安全证明。请在分享前检查隐私。',
+      '记录来源：个人填写',
       '## 本周练习节奏',
       `- 放松练习（呼吸 / 渐进放松）${s.weeklyRelaxationCount} 次 · 暴露练习 ${s.weeklyExposureCount} 次 · 思维记录 ${s.weeklyThoughtCount} 次。`,
       '## 预测与观察结果',
@@ -185,11 +185,11 @@ export function generateTherapistReportMarkdown(data: EvidenceData, s = computeE
       `- 内在声音：${s.topVoices.map(x => `${x.name} ${x.count} 次`).join('、') || '暂无'}。`,
       ...recent.map(
         x =>
-          `- ${formatDate(x.createdAt)}：${x.situation}。起初「${x.thought}」（相信程度 ${x.beliefBefore}%），后来「${x.balancedThought}」（相信程度 ${x.beliefAfter}%）。`,
+          `- ${formatDate(x.createdAt)}：${x.situation}。起初「${x.thought}」（相信程度 ${x.beliefBefore}%），新的看法「${x.balancedThought}」。对原想法的相信程度变为 ${x.beliefAfter}%。`,
       ),
-      '## 安全行为与日常底盘',
+      '## 安全行为与日常状态',
       ...data.safetyBehaviors.map(x => `- ${x.text}：已主动记录延后 ${x.resistedCount} 次。`),
-      `- 身体底盘打卡 ${data.dailyCheckins.length} 天。`,
+      `- 日常状态记录 ${data.dailyCheckins.length} 天。`,
     ].join('\n\n') + '\n'
   )
 }

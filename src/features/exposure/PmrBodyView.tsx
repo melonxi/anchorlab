@@ -15,7 +15,7 @@ import { enableAudio, playBreathCue, playSoftChime } from '../../audio/synth'
 import type { AppSettings } from '../../domain/types'
 import { db } from '../../storage/db'
 import { useAppStore } from '../../store/useAppStore'
-import { Button, Card, Feedback, Subnav, SudsSlider, useAction } from '../../ui/primitives'
+import { Button, Card, Feedback, Subnav, TapScale, clock, useAction } from '../../ui/primitives'
 import { MuscleActionDemo } from './MuscleActionDemo'
 
 interface RegionVisual {
@@ -441,8 +441,8 @@ export function PmrBodyView({
   const [introElapsed, setIntroElapsed] = useState(0)
   const [waveElapsed, setWaveElapsed] = useState(0)
 
-  const [before, setBefore] = useState(5)
-  const [after, setAfter] = useState(3)
+  const [before, setBefore] = useState<number>()
+  const [after, setAfter] = useState<number>()
   const [startedWall, setStartedWall] = useState(0)
   const [totalActiveSec, setTotalActiveSec] = useState(0)
 
@@ -733,6 +733,14 @@ export function PmrBodyView({
     setStage('reflect')
   }
 
+  function resetSession() {
+    setCompletedIds(new Set())
+    setBefore(undefined)
+    setAfter(undefined)
+    setSelectedIndex(0)
+    setStage('ready')
+  }
+
   async function saveSession() {
     const ok = await action.run(() =>
       db.baselineSessions.add({
@@ -893,8 +901,8 @@ export function PmrBodyView({
               <div className="flex flex-col items-center space-y-3 text-center">
                 <MuscleActionDemo
                   regionId={activeRegion.id}
-                  phase={stepState.phase}
-                  phaseProgress={stepState.phaseProgress}
+                  phase={paused ? 'release' : stepState.phase}
+                  phaseProgress={paused ? 1 : stepState.phaseProgress}
                 />
 
                 <span
@@ -902,7 +910,7 @@ export function PmrBodyView({
                     isTense ? 'bg-earth-light text-[#8b572a]' : 'bg-sage-light text-sage'
                   }`}
                 >
-                  {isTense ? '收紧保持' : '骤然松开'}
+                  {paused ? '已暂停' : isTense ? activeRegion.id === 'chest' ? '自然呼吸' : '轻轻收紧' : '松开'}
                   <span className="tabular font-normal">{remainingWholeSec}s</span>
                 </span>
 
@@ -913,7 +921,9 @@ export function PmrBodyView({
                   />
                 </div>
 
-                {!isTense && <p className="text-xs text-muted">体会松弛，让紧绷流走</p>}
+                <p aria-live="polite" className="text-sm text-ink">
+                  {paused ? '松开肌肉，自然呼吸' : isTense ? activeRegion.cue : activeRegion.releaseCue}
+                </p>
 
                 {isTense && activeRegion.caution && (
                   <p className="text-[11px] leading-4 text-[#8b572a]">{activeRegion.caution}</p>
@@ -991,7 +1001,7 @@ export function PmrBodyView({
               variant="ghost"
               className={darkAtmosphere ? 'text-white/80 hover:bg-white/10 hover:text-white' : ''}
               onClick={repeatCurrentRegion}
-              title={activeRegion.suggestRepeat ? '原书建议此部位可再练一轮' : '再练一轮'}
+              title={activeRegion.suggestRepeat ? '再练一次这个部位' : '再练一轮'}
             >
               <RefreshCw size={15} />
               再练一轮
@@ -1125,9 +1135,9 @@ export function PmrBodyView({
     return (
       <Card className={`space-y-5 ${cardSurface}`}>
         <div className="space-y-1 text-center">
-          <h2 className="text-lg font-semibold">放松完成</h2>
+          <h2 className="text-lg font-semibold">练习结束</h2>
           <p className="text-xs text-muted">
-            完成 {completedIds.size} 组肌群 · 用时 {Math.max(1, Math.round(totalActiveSec / 60))} 分钟
+            完成 {completedIds.size} 组肌群 · 用时 {clock(totalActiveSec)}
           </p>
         </div>
 
@@ -1140,13 +1150,13 @@ export function PmrBodyView({
           onSelect={() => {}}
         />
 
-        <SudsSlider label="现在身体紧绷度" value={after} onChange={setAfter} />
+        <TapScale label="现在的紧绷度（选填）" value={after} onChange={v => setAfter(v === after ? undefined : v)} />
 
         <div className="flex gap-2">
           <Button className="flex-1" disabled={action.busy} onClick={() => void saveSession()}>
             保存记录
           </Button>
-          <Button variant="ghost" disabled={action.busy} onClick={() => setStage('done')}>
+          <Button variant="ghost" disabled={action.busy} onClick={resetSession}>
             不保存
           </Button>
         </div>
@@ -1164,16 +1174,12 @@ export function PmrBodyView({
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold">已保存本次渐进放松</h2>
-          <p className="text-xs text-muted">每天固定练习一次，松弛感会逐渐延续到日常。</p>
+
         </div>
         <Button
           variant="secondary"
           className="w-full"
-          onClick={() => {
-            setCompletedIds(new Set())
-            setSelectedIndex(0)
-            setStage('ready')
-          }}
+          onClick={resetSession}
         >
           <RotateCcw size={15} />
           返回全身视图
@@ -1261,24 +1267,25 @@ export function PmrBodyView({
         ))}
       </div>
 
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={startFullSession}>
+          全身练习 · {estMin} 分钟
+        </Button>
+        <Button variant="secondary" onClick={() => startSingleRegion(safeIndex, false)}>
+          单练{activeRegion.region}
+        </Button>
+      </div>
+
       <details className="rounded-xl border border-line px-3 py-2 text-xs text-muted">
-        <summary className="font-medium text-ink">练习准备（原书要点）</summary>
+        <summary className="font-medium text-ink">练习准备</summary>
         <ul className="mt-2 list-disc space-y-1 pl-4 leading-5">
-          <li>找安静舒适的姿势，头与身体有支撑；松开紧身衣物、摘下眼镜或手表。</li>
-          <li>收紧时跟着动画顺势发力保持 12 秒（不拉伤），松开时突然彻底放下，用 18 秒体会对比感。</li>
-          <li>保持不评判的顺其自然态度——不是“努力放松”，而是“允许松开”。</li>
+          <li>坐稳或躺下，让头和背部有支撑。</li>
+          <li>保持自然呼吸，轻轻用力。跳过疼痛或受伤的部位。</li>
         </ul>
       </details>
 
       <div className="space-y-3 border-t border-line pt-3">
-        <SudsSlider
-          label="当前紧绷度"
-          value={before}
-          onChange={v => {
-            setBefore(v)
-            setAfter(Math.max(0, v - 2))
-          }}
-        />
+        <TapScale label="当前紧绷度（选填）" value={before} onChange={v => setBefore(v === before ? undefined : v)} />
         {settings.soundEnabled && (
           <label className="flex items-center gap-2 text-xs text-muted">
             <input
@@ -1287,17 +1294,9 @@ export function PmrBodyView({
               checked={sound}
               onChange={e => setSound(e.target.checked)}
             />
-            阶段切换播放轻柔提示音（闭眼也能听出何时松开）
+            切换动作时播放提示音
           </label>
         )}
-        <div className="flex gap-2">
-          <Button className="flex-1" onClick={startFullSession}>
-            开始全身引导（约 {estMin} 分钟）
-          </Button>
-          <Button variant="secondary" onClick={() => startSingleRegion(safeIndex, false)}>
-            单练此部位
-          </Button>
-        </div>
       </div>
     </Card>
   )

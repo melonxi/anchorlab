@@ -30,7 +30,7 @@ export function CopingCards({
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">个人应对卡</h2>
         {summary.wavesRiddenCount > 0 && (
-          <span className="text-xs text-muted">已陪自己稳住 {summary.wavesRiddenCount} 次</span>
+          <span className="text-xs text-muted">呼吸练习 {summary.wavesRiddenCount} 次</span>
         )}
       </div>
 

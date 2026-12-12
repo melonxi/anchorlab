@@ -17,9 +17,9 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
 
   const elapsed = useElapsed(timer)
   const remaining = Math.max(0, settings.worryDurationMin * 60 - Math.floor(elapsed))
-  const parked = items.filter(x => x.status === 'parked').sort((a, b) => a.createdAt - b.createdAt)
+  const parked = items.filter((x) => x.status === 'parked').sort((a, b) => a.createdAt - b.createdAt)
   const current = parked[0]
-  const actions = items.filter(x => x.status === 'actionable')
+  const actions = items.filter((x) => x.status === 'actionable')
 
   async function park() {
     if (!text.trim()) return
@@ -34,6 +34,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
 
   async function process(dest: 'actionable' | 'defused') {
     if (!current) return
+    setDeletingId(null)
     const ok = await action.run(() =>
       db.worries.update(current.id, {
         status: dest,
@@ -44,7 +45,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
     if (ok) {
       setBranch(null)
       setStep('')
-      setMessage(dest === 'actionable' ? '已记下一步' : '已放回远处')
+      setMessage(dest === 'actionable' ? '已记下一步' : '已暂时搁置')
     }
   }
 
@@ -59,30 +60,35 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
 
   return (
     <>
-      <Card className="space-y-3">
-        <form
-          className="space-y-3"
-          onSubmit={e => {
-            e.preventDefault()
-            void park()
-          }}
-        >
-          <input
-            aria-label="写一句担忧"
-            className={inputClass}
-            value={text}
-            onChange={e => setText(e.target.value)}
-            placeholder="写一句担忧，先放进寄存箱…"
-            maxLength={600}
-          />
-          <Button type="submit" className="w-full" disabled={action.busy || !text.trim()}>
-            寄存到 {settings.worryTime}
-          </Button>
-        </form>
-        <Feedback message={message || action.error} />
-      </Card>
+      {!review && (
+        <Card className="space-y-3">
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void park()
+            }}
+          >
+            <h2 className="font-semibold">哪件事让你挂心？</h2>
+            <textarea
+              rows={3}
+              aria-label="写一句担忧"
+              className={inputClass}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="我在担心…"
+              maxLength={600}
+            />
+            <Button type="submit" className="w-full" disabled={action.busy || !text.trim()}>
+              存入寄存箱
+            </Button>
+          </form>
+          <Feedback message={action.error || message} />
+        </Card>
+      )}
 
       <Card className="space-y-4">
+        {review && <Feedback message={action.error || message} />}
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold">担忧时间 · {settings.worryTime}</h2>
           <span className="rounded-lg bg-earth-light px-2.5 py-1 text-xs font-semibold text-[#704f37]">
@@ -95,12 +101,13 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
             variant="secondary"
             className="w-full"
             onClick={() => {
+              window.scrollTo(0, 0)
               setReview(true)
               setMessage('')
             }}
             disabled={!parked.length}
           >
-            {parked.length ? '开始处理' : '寄存箱是空的'}
+            {parked.length ? '开始处理' : '暂无待处理的担忧'}
           </Button>
         ) : (
           <>
@@ -117,6 +124,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
                 variant="ghost"
                 className="ml-auto text-muted"
                 onClick={() => {
+                  setDeletingId(null)
                   setReview(false)
                   setBranch(null)
                   setStep('')
@@ -131,19 +139,30 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
               <div className="space-y-4 rounded-2xl bg-canvas p-4">
                 <div className="flex items-start justify-between gap-2">
                   <p className="break-words text-sm leading-6">{current.text}</p>
-                  <button
-                    type="button"
-                    aria-label="删除这条担忧"
-                    onClick={() => void removeWorry(current.id)}
-                    className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-earth-light hover:text-[#8b572a]"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {deletingId === current.id ? (
+                    <div className="flex shrink-0">
+                      <Button disabled={action.busy} variant="ghost" onClick={() => void removeWorry(current.id)}>
+                        确认删除
+                      </Button>
+                      <Button variant="ghost" onClick={() => setDeletingId(null)}>
+                        取消
+                      </Button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="删除这条担忧"
+                      onClick={() => setDeletingId(current.id)}
+                      className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-earth-light hover:text-[#8b572a]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
                 {!branch ? (
                   <div className="grid grid-cols-2 gap-2">
                     <Button variant="secondary" onClick={() => setBranch('action')}>
-                      现在能做一步
+                      可以采取行动
                     </Button>
                     <Button variant="secondary" onClick={() => setBranch('defuse')}>
                       目前不可控
@@ -168,7 +187,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
                       <p className="break-words text-sm leading-6">「我注意到大脑正在想：{current.text}」</p>
                       <div className="flex gap-2">
                         <Button disabled={action.busy} onClick={() => void process('defused')}>
-                          让它飘走
+                          暂时搁置
                         </Button>
                         <Button variant="ghost" onClick={() => setBranch(null)}>
                           返回
@@ -188,7 +207,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
       {actions.length > 0 && (
         <Card className="space-y-2.5">
           <h2 className="text-base font-semibold">下一步行动</h2>
-          {actions.map(item => (
+          {actions.map((item) => (
             <div key={item.id} className="flex items-start justify-between gap-2 rounded-xl bg-canvas p-3">
               <div className="min-w-0 break-words">
                 <p className="text-sm font-medium">{item.nextStep}</p>
@@ -213,7 +232,7 @@ export function WorryBox({ items, settings }: { items: WorryItem[]; settings: Ap
                     disabled={action.busy}
                     onClick={() => void removeWorry(item.id)}
                   >
-                    删
+                    确认删除
                   </Button>
                 ) : (
                   <button
